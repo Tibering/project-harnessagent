@@ -9,6 +9,7 @@
 | 前端 | Vue 3 + Vite + TypeScript + Tailwind CSS 4 + shadcn-vue 风格组件 |
 | 后端 | Spring Boot 3.5 + Java 21 + Maven，单模块 |
 | 数据访问 | MyBatis-Plus + Flyway |
+| 连接池 | Druid 1.2.28（stat 过滤器，慢 SQL 超过 1s 记录） |
 | 数据库 | PostgreSQL 17 + pgvector |
 | 对象存储 | MinIO（S3 兼容，私有桶） |
 | Web 层 | Spring MVC + SseEmitter |
@@ -50,6 +51,22 @@ MinIO 控制台：<http://localhost:9001>（默认 `harness` / `harness123`）�
 cd backend
 mvn spring-boot:run            # 或 SERVER_PORT=xxxx mvn spring-boot:run
 ```
+
+### 后端日志
+
+- 同时输出到控制台与 `backend/logs/backend.log`，按天 + 20MB 滚动，保留 7 天。
+- 跟踪日志：`tail -f backend/logs/backend.log`（Windows 可用 `Get-Content -Wait`）。
+- 调级别：`LOG_LEVEL=DEBUG mvn spring-boot:run`；默认 `INFO`，`dev` profile 下本项目的包是 `DEBUG`。
+- 换目录：`LOG_PATH=D:/logs mvn spring-boot:run`。
+- 8090 被占用：`netstat -ano | findstr :8090` 找到 PID 后 `taskkill /F /PID <pid>`，再启动。
+
+### 连接池（Druid）
+
+- 默认 `initial-size=2` / `min-idle=2` / `max-active=10`，`prod` profile 提到 20。
+- 已启用 `stat` 过滤器，慢 SQL（> 1s）会打日志。
+- 监控页默认关闭。需要时显式打开（务必加账号密码）：
+  `spring.datasource.druid.stat-view-servlet.enabled=true`、`url-pattern=/druid/*`、`login-username` / `login-password`；
+  注意 servlet context-path 是 `/api`，实际地址为 <http://localhost:8090/api/druid/>。
 
 健康检查：<http://localhost:8090/api/actuator/health>
 接口文档：<http://localhost:8090/api/swagger-ui/index.html>
