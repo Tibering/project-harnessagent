@@ -22,6 +22,15 @@ deploy/     docker compose 与环境变量示例
 docs/       设计文档与 ADR
 ```
 
+## 文档索引
+
+- 前端视觉规范与例外：[docs/design/frontend-style.md](docs/design/frontend-style.md)
+- 文件管理设计（选型、主流程、接口）：[docs/design/file-management.md](docs/design/file-management.md)
+- 文件管理规格（决策 D-01 ~ D-28、规则 R-001 ~ R-024）：[docs/db/file/spec.md](docs/db/file/spec.md)
+- 文件管理 DDL（与 Flyway 迁移一致）：[docs/db/file/schema.sql](docs/db/file/schema.sql)
+- AgentScope Java 摘要：[docs/agentscope-java.md](docs/agentscope-java.md)
+- 架构决策记录：[docs/adr/](docs/adr/)
+
 ## 本地启动
 
 1. 起数据库

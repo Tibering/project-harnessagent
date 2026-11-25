@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { BookOpen, Database, PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
+import { BookOpen, PanelLeftClose, PanelLeftOpen } from 'lucide-vue-next'
 import { MENU_ITEMS } from '@/config/menu'
 import { COMPONENT_DOCS, type ComponentDoc } from '@/config/docs'
 import Badge from '@/components/ui/badge/Badge.vue'
 import FileDdlView from '@/components/home/docs/FileDdlView.vue'
+import FileDesignView from '@/components/home/docs/FileDesignView.vue'
 import { cn } from '@/lib/utils'
 import { useResizableWidth } from '@/composables/useResizableWidth'
 import fileSchema from '../../../../docs/db/file/schema.sql?raw'
 
 const HOME_KEY = 'home'
-const DDL_KEY = 'file-ddl'
 const COLLAPSED_KEY = 'harness-agent.docs-nav-collapsed'
 
 const activeKey = ref<string>(HOME_KEY)
@@ -51,7 +51,6 @@ const entries = computed(() => [
   ...MENU_ITEMS
     .filter((item) => item.key !== 'docs')
     .map((item) => ({ key: item.key, label: item.label, icon: item.icon })),
-  { key: DDL_KEY, label: '文件 DDL', icon: Database },
 ])
 
 const activeEntry = computed(() => entries.value.find((entry) => entry.key === activeKey.value))
@@ -260,13 +259,6 @@ function statusOf(doc?: ComponentDoc): { label: string; tone: 'info' | 'neutral'
       </article>
 
       <article
-        v-else-if="activeKey === DDL_KEY"
-        class="min-w-0 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
-      >
-        <FileDdlView :sql="fileSchema" />
-      </article>
-
-      <article
         v-else
         class="min-w-0 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
       >
@@ -353,6 +345,21 @@ function statusOf(doc?: ComponentDoc): { label: string; tone: 'info' | 'neutral'
         >
           {{ activeDoc.note }}
         </p>
+
+        <!-- 文件条目吸收原「文件 DDL」目录项：说明 + 设计稿 + DDL 同页 -->
+        <div
+          v-if="activeKey === 'files'"
+          class="mt-8 border-t border-slate-200 pt-6"
+        >
+          <FileDesignView />
+        </div>
+
+        <div
+          v-if="activeKey === 'files'"
+          class="mt-8 border-t border-slate-200 pt-6"
+        >
+          <FileDdlView :sql="fileSchema" />
+        </div>
 
         <div class="mt-5 border-t border-slate-200 pt-3">
           <button
