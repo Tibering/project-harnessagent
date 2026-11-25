@@ -23,6 +23,7 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.HexFormat;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Semaphore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +48,9 @@ public class FileUploadService {
     private final FileStorageProperties properties;
     private final TenantContext tenantContext;
     private final TransactionTemplate transactionTemplate;
-    private final Semaphore slots;
+    /** 按租户隔离的上传并发；租户数量可控，暂不做淘汰。 */
+    private final ConcurrentHashMap<String, Semaphore> tenantSlots = new ConcurrentHashMap<>();
+    private final int uploadConcurrency;
 
     public FileUploadService(
             FileMapper fileMapper,
@@ -64,10 +67,12 @@ public class FileUploadService {
         this.properties = properties;
         this.tenantContext = tenantContext;
         this.transactionTemplate = transactionTemplate;
-        this.slots = new Semaphore(Math.max(1, properties.getUploadConcurrency()));
+        this.uploadConcurrency = Math.max(1, properties.getUploadConcurrency());
     }
 
     public UploadResponse upload(MultipartFile multipart) {
+        Semaphore slots = tenantSlots.computeIfAbsent(
+                tenantContext.tenantId(), key -> new Semaphore(uploadConcurrency));
         if (!slots.tryAcquire()) {
             throw new BizException(ErrorCode.RATE_LIMITED, "上传并发已满，请稍后重试");
         }
@@ -110,8 +115,7 @@ public class FileUploadService {
             try {
                 fileMapper.insert(entity);
             } catch (DuplicateKeyException ex) {
-                // 并发同 hash：删掉刚写的对象，按命中处理（R-017）。
-                deleteQuietly(storageKey);
+                // 并发同 hash：key 是内容寻址的，和已存记录指向同一个对象，不能删（R-017）。
                 FileEntity winner = findLiveByHash(tenantId, hash);
                 if (winner == null) {
                     throw ex;
@@ -120,7 +124,7 @@ public class FileUploadService {
                 return new UploadResponse(
                         toResponse(winner, chunkMapper.countLatest(winner.getId())), true);
             } catch (RuntimeException ex) {
-                deleteQuietly(storageKey);
+                deleteObjectIfUnreferenced(storageKey);
                 throw ex;
             }
             return new UploadResponse(toResponse(entity, 0), false);
@@ -135,6 +139,13 @@ public class FileUploadService {
                 }
             }
         }
+    }
+
+    private void deleteObjectIfUnreferenced(String key) {
+        if (fileMapper.countByStorageKey(key) > 0) {
+            return;
+        }
+        deleteQuietly(key);
     }
 
     private void deleteQuietly(String key) {

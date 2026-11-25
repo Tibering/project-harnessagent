@@ -13,7 +13,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.JsonNode;
 import com.project.harnessagent.entity.file.FileEntity;
 import com.project.harnessagent.mapper.file.FileMapper;
+import com.project.harnessagent.storage.FileStorage;
 import com.project.harnessagent.support.IdentityTestSupport;
+import com.project.harnessagent.support.InMemoryFileStorage;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.OffsetDateTime;
@@ -33,6 +35,9 @@ class FileApiTests extends IdentityTestSupport {
 
     @Autowired
     private FileMapper fileMapper;
+
+    @Autowired
+    private FileStorage fileStorage;
 
     @AfterEach
     void cleanDatabase() {
@@ -134,6 +139,31 @@ class FileApiTests extends IdentityTestSupport {
         assertEquals("pending", result.path("data").path("file").path("status").asText());
         assertTrue(result.path("data").path("file").path("failureReason").isMissingNode()
                 || result.path("data").path("file").path("failureReason").isNull());
+    }
+
+    @Test
+    void purgeKeepsObjectSharedWithLiveDuplicate() throws Exception {
+        JsonNode identity = enter("file-" + shortId(), "文件用户");
+        byte[] content = "shared object".getBytes(StandardCharsets.UTF_8);
+
+        String firstId = upload(identity, "shared.txt", content, 200)
+                .path("data").path("file").path("id").asText();
+        String storageKey = jdbc.queryForObject(
+                "select storage_key from file where id = ?::uuid", String.class, firstId);
+
+        mvc.perform(withIdentity(delete("/files/" + firstId), identity)).andReturn();
+        String secondId = upload(identity, "shared.txt", content, 200)
+                .path("data").path("file").path("id").asText();
+        assertFalse(firstId.equals(secondId));
+
+        mvc.perform(withIdentity(post("/files/" + firstId + "/purge"), identity))
+                .andExpect(jsonPath("$.code").value(0));
+
+        InMemoryFileStorage memory = (InMemoryFileStorage) fileStorage;
+        assertNotNull(memory.get(storageKey), "共享对象不能被旧记录的清理删掉");
+
+        mvc.perform(withIdentity(get("/files/" + secondId), identity))
+                .andExpect(jsonPath("$.code").value(0));
     }
 
     private JsonNode upload(JsonNode identity, String name, byte[] content, int expectedStatus)

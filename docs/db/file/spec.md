@@ -20,7 +20,7 @@
 | D-04 | 改分片参数 → 文件标记「需重建」，人工触发，旧 chunk 在重建成功前保留 |
 | D-05 | 只有「已就绪（ready）」的文件可被知识库引用 |
 | D-06 | 向量化由文件模块触发（列表/详情手动执行） |
-| D-07 | 删除为软删；被引用时拒删（409）；chunk 随文件软删；移除引用不动 chunk |
+| D-07 | 删除为软删；被引用时拒删（409）；chunk 不级联，检索按文件与 active 批次过滤；移除引用不动 chunk |
 | D-08 | 摄取任务：单机线程池 2–4 并发，失败最多重试 3 次 |
 | D-09 | 上传：单文件 + 文件夹（逐个入库）；白名单 txt/md/pdf/docx，单文件 ≤ 20MB |
 | D-10 | 同租户按 `content_hash` 去重，重复上传返回已有记录；同名允许 |
@@ -30,14 +30,14 @@
 | D-14 | 不支持文件更新：同名新内容作为新文件入库，界面提示删除旧文件并更新引用 |
 | D-15 | 软删保留 30 天可恢复；恢复时同租户已有同 hash 的有效文件则拒绝；到期物理删除文件、chunk、向量与存储对象 |
 | D-16 | 体验期同租户成员均可操作并记录最后操作人；正式认证落地后再按「上传者或管理员」收紧 |
-| D-17 | `file` 记录 `chunk_spec_version`、`parser_version`；与当前配置不一致即视为「需重建」，不存布尔标记 |
+| D-17 | `file` 记录 `chunk_spec_version`、`parser_version`：上传时写入当前配置值，分片成功时覆盖；与当前配置不一致即视为「需重建」，不存布尔标记 |
 | D-18 | 上传安全：服务端 MIME 嗅探 + 扩展名白名单双重校验；解析在受限线程池并设超时 |
 | D-19 | 本期不做独立审计表与租户配额，作为认证 / 多租户阶段的后续项 |
 | D-20 | 向量表自管 `file_chunk`；只复用 agentscope 的 reader，embedding 走自建 DashScope 批量客户端（框架 `EmbeddingModel` 只支持单条）；不引入 `PgVectorStore` 的表 |
 | D-21 | 重建分片引入批次 `generation`：新批次取该文件历史最大值 + 1（无历史为 1）；新批次向量化成功后才切换 `file.active_chunk_generation`，旧批次同事务软删 |
 | D-22 | 原始字节存 MinIO 私有桶，key 为 `{tenant_id}/{yyyyMM}/{sha256}.{ext}`；不做预签名直传与原文下载 |
 | D-23 | 任务执行用单实例进程内线程池 + `ingest_task` 表，不引入 MQ；重启由启动对账兜底 |
-| D-24 | 进度回传用轮询：详情 2s，列表 3s 且仅当前页存在处理中文件时 |
+| D-24 | 进度回传用轮询：详情 2s，列表 3s 且仅当前页存在处理中文件时（分片/向量化阶段实现） |
 | D-25 | 上传走服务端中转 multipart，同租户 4 并发，超限 429；去重命中返回 200 + `deduplicated: true` |
 | D-26 | 上传成功后停在 `pending`，分片与向量化都由人工触发 |
 | D-27 | 解析复用 agentscope reader（PDFBox / docx / Tika）；分片自研，固定 500 字 / 50 重叠 / 段落优先 / 超长按标点（框架 `TextChunker` 的超长段落是按字符硬切，不满足） |
@@ -45,7 +45,7 @@
 | D-29 | 去重命中 `failed` 文件时：重置为 `pending`、清空 `failure_reason`、软删未激活批次的 chunk（保留 active），历史任务不删 |
 | D-30 | 重复触发幂等：同一文件已有同类型活动任务时，`chunk` / `embed` 返回 200 + 当前状态 + `taskId`，不新建任务、不报 409 |
 | D-31 | 版本字符串由配置生成：`chunk_spec_version = para500-overlap50-punct-v1`，`parser_version = tika-<ver>/pdfbox-<ver>`；改任一值即触发重建 |
-| D-32 | 启动自检：`DASHSCOPE_API_KEY` 缺失拒启；MinIO 连不上拒启，桶不存在则自动创建私有桶 |
+| D-32 | 启动自检：`DASHSCOPE_API_KEY` 缺失拒启（RAG 阶段生效）；MinIO 连不上拒启，桶不存在则自动创建私有桶 |
 
 ## 3. 状态机
 
@@ -98,7 +98,7 @@ pending ──chunk──▶ chunking ──ok──▶ chunked ──embed─�
 | R-018 | 启动/定时对账：超时的 running 任务置 failed，`file.status` 按任务结果回填 | 定时任务 + 管理入口 |
 | R-019 | 检索只读 `deleted_at IS NULL AND generation = file.active_chunk_generation` | 查询条件 + `idx_chunk_file` |
 | R-020 | 新批次向量化成功才切 active，旧批次同事务软删 | 应用层事务 |
-| R-021 | 物理删除顺序：DB 事务先删，MinIO 对象后删；失败由每日桶对账兜底 | 定时任务 + 对账 |
+| R-021 | 物理删除顺序：DB 事务先删，MinIO 对象后删；同 key 仍被其他记录引用时不删；失败由每日桶对账兜底 | 定时任务 + 对账 |
 | R-022 | 上传并发用信号量限 4，超限直接 429（`RATE_LIMITED`） | 应用层 |
 | R-023 | 向量化断点续跑：跳过 `embedding IS NOT NULL` 的分片 | 任务执行器 |
 | R-024 | 对账：`running` 超 10 分钟置 failed，`pending` 超 5 分钟重新投递；以任务表为准回填 `file.status` | 启动 + 每 60s 定时任务 |
@@ -127,9 +127,11 @@ pending ──chunk──▶ chunking ──ok──▶ chunked ──embed─�
 | POST | `/files/{id}/retry` | 仅 `failed` 可调，新建任务行 |
 | DELETE | `/files/{id}` | 软删 |
 | POST | `/files/{id}/restore` | 恢复 |
-| POST | `/files/{id}/purge` | 不可逆删除 |
+| POST | `/files/{id}/purge` | 不可逆删除（仅回收站中的文件） |
 
 新增错误码：`FILE_TYPE_UNSUPPORTED(40002)`、`FILE_TOO_LARGE(40003)`、`FILE_REFERENCED(40903)`、`FILE_CONFLICT_ON_RESTORE(40904)`。去重命中不是错误，返回 200 + `code:0`；已有活动任务时 `chunk` / `embed` 幂等返回 200 + `{ status, taskId }`（D-30）。
+
+> 实现状态：上传、列表、详情、分片查询、软删、恢复、彻底删除已实现；`chunk` / `embed` / `retry` 属于下一阶段。
 
 ## 8. 待确认 / 风险
 

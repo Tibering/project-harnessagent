@@ -214,6 +214,10 @@ public class FileService {
             taskMapper.hardDeleteByFile(id);
             fileMapper.deleteById(id);
         });
+        // 内容寻址：同 key 可能被“软删后重新上传”的另一条记录共享，仍有引用就不删对象。
+        if (fileMapper.countByStorageKey(storageKey) > 0) {
+            return;
+        }
         try {
             storage.delete(storageKey);
         } catch (RuntimeException ex) {

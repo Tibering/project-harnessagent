@@ -72,7 +72,7 @@ const invariants: string[] = [
 ]
 
 const configs: string[] = [
-  '`DASHSCOPE_API_KEY` 缺失拒启；MinIO 连不上拒启；桶不存在自动创建私有桶。',
+  '`DASHSCOPE_API_KEY` 缺失拒启（RAG 阶段生效）；MinIO 连不上拒启；桶不存在自动创建私有桶。',
   '`chunk_spec_version = para500-overlap50-punct-v1`、`parser_version = tika-<ver>/pdfbox-<ver>`，与记录不一致即视为需重建。',
 ]
 
@@ -89,7 +89,7 @@ const flows: Flow[] = [
       '查 `(tenant_id, content_hash, deleted_at IS NULL)`：命中且状态正常则删临时文件，返回 `{ file, deduplicated: true }`。',
       '命中且 `failed`：同事务重置 `pending`、清失败原因、软删未激活批次 chunk（保留 active），再返回 `deduplicated: true`。',
       '未命中则 put MinIO → INSERT `file(status=\'pending\')` → 返回 `deduplicated: false`。',
-      'INSERT 撞 23505（并发同 hash）：删刚 put 的对象，按命中返回。',
+      'INSERT 撞 23505（并发同 hash）：key 与已存记录共享同一对象，不删，按命中返回。',
       'DB 写入失败：删对象，返回 50000。',
     ],
   },

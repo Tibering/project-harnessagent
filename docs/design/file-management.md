@@ -16,7 +16,7 @@
 | 解析 / 分片 | agentscope `rag-simple` 的 reader（PDFBox / docx / Tika）+ 自研 chunker | 框架 `TextChunker` 对超长段落按字符硬切，不满足「按标点」；解析交给 reader，但只取纯文本 |
 | 上传通道 | 后端中转 multipart，`max-file-size=20MB`、`max-request-size=25MB`，信号量 4 并发，超限 429 | 不选预签名直传：20MB 中转无压力，且能在一处完成 Mime 嗅探 + sha256 + 去重 |
 
-新增依赖：`minio-java`、`agentscope-extensions-rag-simple`（含 Tika / PDFBox）。`deploy/docker-compose.yml` 需增加 minio 服务与数据卷。
+新增依赖：`minio-java`、`agentscope-extensions-rag-simple`（含 Tika / PDFBox，分片/RAG 阶段引入）。`deploy/docker-compose.yml` 需增加 minio 服务与数据卷。
 
 > 注：`10 条/批` 是 DashScope 对 `text-embedding-v3` 的硬限制（官方同步 API 文档，2026-11-25 核对）；
 > `60s` 超时、`3 次重试`、`5s` 退避是自定值，压测后调整。解析侧的 reader 已核对 2.0.4 源码：
@@ -24,7 +24,7 @@
 
 ### 启动自检与版本字符串
 
-- `DASHSCOPE_API_KEY` 缺失 → 拒绝启动；MinIO 连不上 → 拒绝启动；桶不存在 → 自动创建私有桶（D-32）。
+- `DASHSCOPE_API_KEY` 缺失 → 拒绝启动（RAG 阶段生效）；MinIO 连不上 → 拒绝启动；桶不存在 → 自动创建私有桶（D-32）。
 - `chunk_spec_version = para500-overlap50-punct-v1`；`parser_version = tika-<ver>/pdfbox-<ver>`。
   两者都由配置生成，和 `file` 上记录的值不一致即视为「需重建」（D-31、R-016），不存布尔标记。
 
@@ -50,7 +50,7 @@
       ├─ 命中且 failed：同事务重置 pending、清 failure_reason、软删未激活批次的 chunk
       │   （保留 active 批次，历史任务不动）→ 200 { file, deduplicated: true }
       └─ 未命中：put MinIO → INSERT file(status='pending') → 200 { file, deduplicated: false }
-  → INSERT 撞 23505（并发同 hash）：删刚 put 的对象，按命中返回（R-017）
+  → INSERT 撞 23505（并发同 hash）：key 是内容寻址的，与已存记录共享同一对象，不删对象，按命中返回（R-017）
   → DB 写入失败：删对象，返回 50000
 ```
 
@@ -105,7 +105,7 @@ POST /files/{id}/restore
 每日 03:00 清理
   → 扫 deleted_at < now() - 30d，批 100
   → 每条：事务内 DELETE file_chunk → DELETE ingest_task → DELETE file
-  → 提交后删 MinIO 对象；失败只记日志，下一轮继续（R-021）
+  → 提交后删 MinIO 对象；同 key 仍被其他记录引用时跳过（软删后重新上传会共享对象）；失败只记日志，下一轮继续（R-021）
   → 每日 03:30 桶对账：≥24h 且 storage_key 不在库中的对象视为孤儿并删除
 ```
 
@@ -138,6 +138,6 @@ POST /files/{id}/restore
 ## 5. 前端联动
 
 - 列表每页 5 条，后端 `size` 由前端传；回收站忽略 `status` 筛选。
-- 详情抽屉在 `chunking` / `embedding` 时每 2s 轮询 `GET /files/{id}`，状态离开处理中即停。
-- 列表仅在当前页存在处理中文件时每 3s 刷新。
+- 详情抽屉在 `chunking` / `embedding` 时每 2s 轮询 `GET /files/{id}`，状态离开处理中即停（分片阶段实现）。
+- 列表仅在当前页存在处理中文件时每 3s 刷新（分片阶段实现）。
 - `referenceCount` 本期恒 0；「知识库引用（示例）」在前端保留 mock，接入后改为接口字段。

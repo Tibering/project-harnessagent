@@ -63,6 +63,9 @@ public interface FileMapper extends BaseMapper<FileEntity> {
     @Select("SELECT storage_key FROM file")
     List<String> selectAllStorageKeys();
 
+    @Select("SELECT count(*) FROM file WHERE storage_key = #{key}")
+    long countByStorageKey(@Param("key") String key);
+
     @Update("""
             UPDATE file SET deleted_at = now(), last_operator_name = #{operator},
                             last_operated_at = now(), updated_at = now()
