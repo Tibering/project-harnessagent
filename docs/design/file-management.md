@@ -1,6 +1,6 @@
 # 文件管理 · 设计与流程
 
-> 状态：**DRAFT**。配套：`docs/db/file/spec.md`（决策 D-01 ~ D-28、规则 R-001 ~ R-024）、`docs/db/file/schema.sql`（DDL）。
+> 状态：**待签字**。配套：`docs/db/file/spec.md`（决策 D-01 ~ D-32、规则 R-001 ~ R-027）、`docs/db/file/schema.sql`（DDL）。
 > 前端当前是静态原型（`frontend/src/stores/files.ts` + `mocks/files.ts`），后端尚未实现本接口。
 
 ## 1. 技术选型
@@ -21,6 +21,12 @@
 > `60s` 超时、`3 次重试`、`5s` 退避是自定值，压测后调整。解析侧的 reader 已核对 2.0.4 源码：
 > 二进制文件用 `ReaderInput.fromPath`，`Document` 已标 `forRemoval`，必须经适配层转纯文本。
 
+### 启动自检与版本字符串
+
+- `DASHSCOPE_API_KEY` 缺失 → 拒绝启动；MinIO 连不上 → 拒绝启动；桶不存在 → 自动创建私有桶（D-32）。
+- `chunk_spec_version = para500-overlap50-punct-v1`；`parser_version = tika-<ver>/pdfbox-<ver>`。
+  两者都由配置生成，和 `file` 上记录的值不一致即视为「需重建」（D-31、R-016），不存布尔标记。
+
 ## 2. 关键不变量
 
 - 只有 `ready` 的文件可被知识库引用（R-003）。
@@ -39,7 +45,9 @@
   → Tika 嗅探 MIME + 扩展名双重校验（R-015），不符 40002
   → 流式落临时文件，同时计算 sha256
   → 查 (tenant_id, content_hash, deleted_at IS NULL)
-      ├─ 命中：删临时文件，200 { file, deduplicated: true }
+      ├─ 命中且状态正常：删临时文件，200 { file, deduplicated: true }
+      ├─ 命中且 failed：同事务重置 pending、清 failure_reason、软删未激活批次的 chunk
+      │   （保留 active 批次，历史任务不动）→ 200 { file, deduplicated: true }
       └─ 未命中：put MinIO → INSERT file(status='pending') → 200 { file, deduplicated: false }
   → INSERT 撞 23505（并发同 hash）：删刚 put 的对象，按命中返回（R-017）
   → DB 写入失败：删对象，返回 50000
@@ -47,12 +55,14 @@
 
 - 前端逐个 POST，一个失败不影响其余；同名不覆盖（D-14）。
 - 上传成功停在 `pending`，不自动触发分片（D-26）。
+- 命中 failed 记录时用户的本意是“让它能跑”，所以复用并重置，而不是让他先删旧记录（D-29）。
 
 ### B. 分片 → 向量化 → 就绪
 
 ```
 POST /files/{id}/chunk
-  → 状态校验：chunking / embedding 中 → 409 CONFLICT
+  → 状态校验：chunking / embedding 中 → 已有活动任务，返回 200 { status, taskId }（幂等，不新建）
+  → 其他非法状态 → 409 CONFLICT
   → 事务：INSERT ingest_task(type='chunk', generation=历史最大值+1, attempt=0)
           → file.status='chunking'
   → 线程池消费任务：
@@ -65,6 +75,7 @@ POST /files/{id}/chunk
      （批次写入是原子的，失败不会留下半批分片，重试可复用同一 generation）
 
 POST /files/{id}/embed
+  → 已有活动任务：200 { status, taskId }，不新建（幂等）
   → 仅 chunked / ready 可调；目标批次 = 任务上记录的 generation
      （重算向量时取当前 active 批次，不新建批次）
   → 按 10 条一批调用 DashScope，串行，跳过 embedding IS NOT NULL（R-023）

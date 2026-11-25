@@ -1,6 +1,7 @@
 # 文件管理域 · 规格（待签字）
 
-> 状态：**DRAFT**，语义与规则需责任人签字；DDL 见同目录 `schema.sql`，未放入 Flyway 目录、未执行。
+> 状态：**待签字**，语义与规则需责任人签字；DDL 见同目录 `schema.sql`，与
+> `backend/src/main/resources/db/migration/V20261125192341__file_init.sql` 一致，已在本地库执行。
 > 关联：`docs/agentscope-java.md`（reader/chunker/embedding 复用）、`docs/design/file-management.md`（中间件选型与主流程）；知识库模块尚未建。
 
 ## 1. 范围
@@ -41,6 +42,10 @@
 | D-26 | 上传成功后停在 `pending`，分片与向量化都由人工触发 |
 | D-27 | 解析复用 agentscope reader（PDFBox / docx / Tika）；分片自研，固定 500 字 / 50 重叠 / 段落优先 / 超长按标点（框架 `TextChunker` 的超长段落是按字符硬切，不满足） |
 | D-28 | `ingest_task` 记录目标批次 `generation`，重试与对账按批次定位 |
+| D-29 | 去重命中 `failed` 文件时：重置为 `pending`、清空 `failure_reason`、软删未激活批次的 chunk（保留 active），历史任务不删 |
+| D-30 | 重复触发幂等：同一文件已有同类型活动任务时，`chunk` / `embed` 返回 200 + 当前状态 + `taskId`，不新建任务、不报 409 |
+| D-31 | 版本字符串由配置生成：`chunk_spec_version = para500-overlap50-punct-v1`，`parser_version = tika-<ver>/pdfbox-<ver>`；改任一值即触发重建 |
+| D-32 | 启动自检：`DASHSCOPE_API_KEY` 缺失拒启；MinIO 连不上拒启，桶不存在则自动创建私有桶 |
 
 ## 3. 状态机
 
@@ -53,6 +58,7 @@ pending ──chunk──▶ chunking ──ok──▶ chunked ──embed─�
 
 - `chunking` / `embedding` 为任务执行中；同一文件同一时刻只允许一个活动任务。
 - `failed` 可由人工「重试」回到失败的那一步（新任务行，attempt 从 0 起）。
+- 去重命中 `failed` 文件时，由上传路径直接重置为 `pending`（D-29），不经过人工重试。
 - `file.status` 是给列表用的派生快照，与任务状态同事务更新；对账时以 `ingest_task` 为准回填。
 
 ## 4. 实体与关系
@@ -96,6 +102,9 @@ pending ──chunk──▶ chunking ──ok──▶ chunked ──embed─�
 | R-022 | 上传并发用信号量限 4，超限直接 429（`RATE_LIMITED`） | 应用层 |
 | R-023 | 向量化断点续跑：跳过 `embedding IS NOT NULL` 的分片 | 任务执行器 |
 | R-024 | 对账：`running` 超 10 分钟置 failed，`pending` 超 5 分钟重新投递；以任务表为准回填 `file.status` | 启动 + 每 60s 定时任务 |
+| R-025 | 去重命中 failed 文件时重置状态并清理未激活批次，避免半成品 chunk 残留 | 应用层事务 |
+| R-026 | 活动任务存在时重复触发按幂等处理，返回当前状态与 taskId | 应用层捕获 23505 + 查询活动任务 |
+| R-027 | 启动自检 API key 与 MinIO 连通性，失败拒启；桶缺失自动创建 | 启动 runner |
 
 ## 6. 访问路径（TOP）
 
@@ -120,7 +129,7 @@ pending ──chunk──▶ chunking ──ok──▶ chunked ──embed─�
 | POST | `/files/{id}/restore` | 恢复 |
 | POST | `/files/{id}/purge` | 不可逆删除 |
 
-新增错误码：`FILE_TYPE_UNSUPPORTED(40002)`、`FILE_TOO_LARGE(40003)`、`FILE_REFERENCED(40903)`、`FILE_CONFLICT_ON_RESTORE(40904)`。去重命中不是错误，返回 200 + `code:0`。
+新增错误码：`FILE_TYPE_UNSUPPORTED(40002)`、`FILE_TOO_LARGE(40003)`、`FILE_REFERENCED(40903)`、`FILE_CONFLICT_ON_RESTORE(40904)`。去重命中不是错误，返回 200 + `code:0`；已有活动任务时 `chunk` / `embed` 幂等返回 200 + `{ status, taskId }`（D-30）。
 
 ## 8. 待确认 / 风险
 

@@ -21,16 +21,16 @@ const modes: Array<{ key: ViewMode; label: string }> = [
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
         <h3 class="text-lg font-semibold">
-          文件 DDL（草案）
+          文件 DDL
         </h3>
         <p class="mt-1 text-xs text-slate-500">
-          来源：docs/db/file/schema.sql · 未执行、待签字
+          来源：docs/db/file/schema.sql · 已生成迁移并在本地库执行，待签字
         </p>
       </div>
 
       <div class="flex shrink-0 items-center gap-2">
         <Badge tone="warning">
-          DRAFT
+          待签字
         </Badge>
         <div
           class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5"

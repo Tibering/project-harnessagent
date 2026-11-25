@@ -1,8 +1,8 @@
--- 文件管理域 · 结构（DRAFT，待签字）
--- 来源：docs/db/file/spec.md（D-01 ~ D-28、R-001 ~ R-024）
+-- 文件管理域 · 结构（待签字）
+-- 来源：docs/db/file/spec.md（D-01 ~ D-32、R-001 ~ R-027）
 -- 表：file / file_chunk / ingest_task（kb_file 等知识库原型确定后再建）
--- 注意：本文件不在 backend/src/main/resources/db/migration 下，未执行。
--- 定稿后按 Flyway 命名复制为 V<yyyymmddHHMM>__file_init.sql。
+-- 已同步为 backend/src/main/resources/db/migration/V20261125192341__file_init.sql，并在本地库执行；
+-- 本文件保留为评审用副本，改结构时先改 spec，再新增迁移，不要回改已执行的迁移。
 
 CREATE TABLE file (
     id              uuid         PRIMARY KEY DEFAULT gen_random_uuid(),

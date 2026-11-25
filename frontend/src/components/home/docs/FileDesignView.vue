@@ -71,6 +71,11 @@ const invariants: string[] = [
   '新批次向量化成功才切 active，旧批次同事务软删。',
 ]
 
+const configs: string[] = [
+  '`DASHSCOPE_API_KEY` 缺失拒启；MinIO 连不上拒启；桶不存在自动创建私有桶。',
+  '`chunk_spec_version = para500-overlap50-punct-v1`、`parser_version = tika-<ver>/pdfbox-<ver>`，与记录不一致即视为需重建。',
+]
+
 const flows: Flow[] = [
   {
     key: 'upload',
@@ -81,7 +86,8 @@ const flows: Flow[] = [
       '校验体积 ≤ 20MB 与扩展名白名单 txt / md / pdf / docx。',
       'Tika 嗅探 MIME + 扩展名双重校验，不符返回 40002。',
       '流式落临时文件，同时计算 sha256。',
-      '查 `(tenant_id, content_hash, deleted_at IS NULL)`：命中则删临时文件，返回 `{ file, deduplicated: true }`。',
+      '查 `(tenant_id, content_hash, deleted_at IS NULL)`：命中且状态正常则删临时文件，返回 `{ file, deduplicated: true }`。',
+      '命中且 `failed`：同事务重置 `pending`、清失败原因、软删未激活批次 chunk（保留 active），再返回 `deduplicated: true`。',
       '未命中则 put MinIO → INSERT `file(status=\'pending\')` → 返回 `deduplicated: false`。',
       'INSERT 撞 23505（并发同 hash）：删刚 put 的对象，按命中返回。',
       'DB 写入失败：删对象，返回 50000。',
@@ -92,13 +98,13 @@ const flows: Flow[] = [
     title: 'B. 分片 → 向量化 → 就绪',
     summary: '新批次写完后才切换 active，旧批次在切换前保持可检索；重建期间文件离开 ready，新引用被阻止。',
     steps: [
-      '`POST /files/{id}/chunk`：chunking / embedding 中返回 409。',
+      '`POST /files/{id}/chunk`：已有同类型活动任务时返回 200 + 当前状态与 taskId（幂等）；非法状态才 409。',
       '事务内 INSERT `ingest_task(type=\'chunk\', generation=历史最大值+1)`，并把文件置为 `chunking`。',
       '线程池取任务：从 MinIO 读对象，按扩展名选 reader 抽文本。',
       '段落优先切分：500 字 / 重叠 50 / 超长按标点。',
       '同一事务写入整批 `file_chunk`（目标批次，`embedding` 为 NULL），文件置为 `chunked` 并记录 `chunk_spec_version` / `parser_version`；失败不留半批。',
       '失败重试：attempt < 3 时 5s 后同一任务行重试；到 3 次置 `failed` 并写 `failure_reason`。',
-      '`POST /files/{id}/embed`：目标批次取任务上记录的 generation，按 10 条一批调用 DashScope，跳过已向量化的分片做续跑。',
+      '`POST /files/{id}/embed`：已有活动任务时幂等返回；目标批次取任务上记录的 generation，按 10 条一批调用 DashScope，跳过已向量化的分片做续跑。',
       '全部成功后同事务切 `active_chunk_generation`、置 `ready`、旧批次软删。',
     ],
   },
@@ -154,7 +160,7 @@ function segments(text: string): string[] {
         </p>
       </div>
       <Badge tone="warning">
-        DRAFT
+        待签字
       </Badge>
     </div>
 
@@ -234,6 +240,36 @@ function segments(text: string): string[] {
         <span>
           <template
             v-for="(part, index) in segments(rule)"
+            :key="index"
+          >
+            <code
+              v-if="index % 2 === 1"
+              class="rounded bg-slate-100 px-1 font-mono text-xs"
+            >{{ part }}</code>
+            <template v-else>
+              {{ part }}
+            </template>
+          </template>
+        </span>
+      </li>
+    </ul>
+
+    <h4 class="mt-6 text-sm font-semibold">
+      启动自检与版本
+    </h4>
+    <ul class="mt-2 space-y-1">
+      <li
+        v-for="item in configs"
+        :key="item"
+        class="flex gap-2 text-sm leading-6 text-slate-700"
+      >
+        <span
+          class="mt-2 h-1 w-1 shrink-0 rounded-full bg-slate-400"
+          aria-hidden="true"
+        />
+        <span>
+          <template
+            v-for="(part, index) in segments(item)"
             :key="index"
           >
             <code
