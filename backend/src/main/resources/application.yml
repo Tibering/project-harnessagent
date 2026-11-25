@@ -15,11 +15,30 @@ spring:
     locations: classpath:db/migration
   jackson:
     time-zone: Asia/Shanghai
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
 
 server:
   port: ${SERVER_PORT:8090}
   servlet:
     context-path: /api
+
+harness:
+  file:
+    storage: minio
+    max-bytes: 20971520
+    upload-concurrency: 4
+    retention-days: 30
+    jobs-enabled: ${FILE_JOBS_ENABLED:true}
+    chunk-spec-version: para500-overlap50-punct-v1
+    parser-version: tika-2.9.2/pdfbox-2.0.31
+    minio:
+      endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+      access-key: ${MINIO_ACCESS_KEY:harness}
+      secret-key: ${MINIO_SECRET_KEY:harness123}
+      bucket: ${MINIO_BUCKET:harness-files}
 
 management:
   endpoints:

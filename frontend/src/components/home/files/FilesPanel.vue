@@ -15,7 +15,6 @@ import Button from '@/components/ui/button/Button.vue'
 import ConfirmDialog from '@/components/ui/confirm/ConfirmDialog.vue'
 import Pagination from '@/components/ui/pagination/Pagination.vue'
 import { cn } from '@/lib/utils'
-import { useAuthStore } from '@/stores/auth'
 import { useFilesStore } from '@/stores/files'
 import FileUploadDrawer from './FileUploadDrawer.vue'
 import {
@@ -24,7 +23,6 @@ import {
   type FileChunk,
   type FileItem,
   type FileStatus,
-  type FileType,
 } from '@/mocks/files'
 
 type NoticeTone = 'info' | 'success' | 'error'
@@ -33,7 +31,6 @@ interface Notice {
   text: string
 }
 
-const auth = useAuthStore()
 const store = useFilesStore()
 
 const keyword = ref('')
@@ -42,6 +39,7 @@ const selectedId = ref<string | null>(null)
 const uploadOpen = ref(false)
 const notice = ref<Notice | null>(null)
 const viewMode = ref<'active' | 'trash'>('active')
+const uploading = ref(false)
 const confirmTarget = ref<{ file: FileItem; action: 'remove' | 'purge' } | null>(null)
 const RETENTION_DAYS = 30
 
@@ -52,42 +50,49 @@ const page = ref(1)
 const chunkPage = ref(1)
 
 let noticeTimer: ReturnType<typeof setTimeout> | undefined
+let loadTimer: ReturnType<typeof setTimeout> | undefined
 
-const activeCount = computed(() => store.files.filter((file) => !file.deletedAt).length)
-const trashedCount = computed(() => store.files.filter((file) => Boolean(file.deletedAt)).length)
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : '请求失败'
+}
 
-const filtered = computed(() => {
-  const keywordValue = keyword.value.trim().toLowerCase()
-  const trash = viewMode.value === 'trash'
-  return store.files
-    .filter((file) => (trash ? Boolean(file.deletedAt) : !file.deletedAt))
-    .filter((file) => {
-      const matchesKeyword = keywordValue.length === 0
-        || file.name.toLowerCase().includes(keywordValue)
-        || file.uploader.toLowerCase().includes(keywordValue)
-      const matchesStatus = trash || statusFilter.value === 'all' || file.status === statusFilter.value
-      return matchesKeyword && matchesStatus
+async function loadList(): Promise<void> {
+  try {
+    await store.load({
+      view: viewMode.value,
+      status: statusFilter.value,
+      keyword: keyword.value,
+      page: page.value,
+      size: LIST_PAGE_SIZE,
     })
-    .sort((a, b) => {
-      if (trash) {
-        return (b.deletedAt ?? '').localeCompare(a.deletedAt ?? '')
-      }
-      return b.createdAt.localeCompare(a.createdAt)
-    })
-})
+  } catch (error) {
+    setNotice('error', messageOf(error))
+  }
+}
 
-const pagedFiles = computed(() => {
-  const start = (page.value - 1) * LIST_PAGE_SIZE
-  return filtered.value.slice(start, start + LIST_PAGE_SIZE)
-})
+function scheduleLoad(delay = 0): void {
+  if (loadTimer) {
+    clearTimeout(loadTimer)
+  }
+  loadTimer = setTimeout(() => {
+    void loadList()
+  }, delay)
+}
 
-const selected = computed(() => store.files.find((file) => file.id === selectedId.value) ?? null)
+async function refreshAll(): Promise<void> {
+  await Promise.all([loadList(), store.refreshCounts()])
+}
 
-const visibleChunks = computed<FileChunk[]>(() => {
-  const chunks = selected.value?.chunks ?? []
-  const start = (chunkPage.value - 1) * CHUNK_PAGE_SIZE
-  return chunks.slice(start, start + CHUNK_PAGE_SIZE)
-})
+void refreshAll()
+
+const activeCount = computed(() => store.counts.active)
+const trashedCount = computed(() => store.counts.trash)
+
+const pagedFiles = computed(() => store.files)
+
+const selected = computed(() => store.detail)
+
+const visibleChunks = computed<FileChunk[]>(() => store.chunks)
 
 const confirmMessage = computed(() => {
   const target = confirmTarget.value
@@ -103,10 +108,10 @@ const confirmMessage = computed(() => {
 const chunkEmptyHint = computed(() => {
   const status = selected.value?.status
   if (status === 'pending') {
-    return '尚未分片，点击「分片」开始。'
+    return '尚未分片；分片将在下一阶段接入。'
   }
   if (status === 'failed') {
-    return '分片失败，点击「重试」重试。'
+    return '分片失败；重试将在下一阶段接入。'
   }
   if (status === 'chunking') {
     return '正在分片，完成后显示分片结果。'
@@ -117,24 +122,31 @@ const chunkEmptyHint = computed(() => {
   return '尚无分片。'
 })
 
-watch([keyword, statusFilter], () => {
+watch([statusFilter, viewMode], () => {
   page.value = 1
+  if (viewMode.value === 'trash') {
+    selectedId.value = null
+    store.clearDetail()
+  }
+  scheduleLoad()
 })
 
-watch(viewMode, () => {
+watch(keyword, () => {
   page.value = 1
-  selectedId.value = null
+  scheduleLoad(300)
 })
 
-watch(
-  () => filtered.value.length,
-  (total) => {
-    const maxPage = Math.max(1, Math.ceil(total / LIST_PAGE_SIZE))
-    if (page.value > maxPage) {
-      page.value = maxPage
-    }
-  },
-)
+watch(page, () => {
+  scheduleLoad()
+})
+
+watch(chunkPage, () => {
+  if (!selectedId.value) {
+    return
+  }
+  store.loadChunks(selectedId.value, chunkPage.value, CHUNK_PAGE_SIZE)
+    .catch((error) => setNotice('error', messageOf(error)))
+})
 
 const timeline = computed(() => {
   const file = selected.value
@@ -177,13 +189,20 @@ function setNotice(tone: NoticeTone, text: string): void {
   }
 }
 
-function openDetail(id: string): void {
+async function openDetail(id: string): Promise<void> {
   selectedId.value = id
   chunkPage.value = 1
+  try {
+    await store.loadDetail(id, 1, CHUNK_PAGE_SIZE)
+  } catch (error) {
+    setNotice('error', messageOf(error))
+    closeDetail()
+  }
 }
 
 function closeDetail(): void {
   selectedId.value = null
+  store.clearDetail()
 }
 
 function askRemove(file: FileItem): void {
@@ -202,7 +221,7 @@ function askPurge(file: FileItem): void {
   confirmTarget.value = { file, action: 'purge' }
 }
 
-function confirmAction(): void {
+async function confirmAction(): Promise<void> {
   const target = confirmTarget.value
   confirmTarget.value = null
   if (!target) {
@@ -210,37 +229,34 @@ function confirmAction(): void {
   }
   const { file, action } = target
 
-  if (action === 'purge') {
-    store.purge(file)
-    if (selectedId.value === file.id) {
-      selectedId.value = null
+  try {
+    if (action === 'purge') {
+      await store.purge(file)
+      if (selectedId.value === file.id) {
+        closeDetail()
+      }
+      setNotice('success', `已彻底删除「${file.name}」`)
+    } else {
+      await store.remove(file)
+      if (selectedId.value === file.id) {
+        closeDetail()
+      }
+      setNotice('success', `已删除「${file.name}」，可在回收站恢复（保留 ${RETENTION_DAYS} 天）`)
     }
-    setNotice('success', `已彻底删除「${file.name}」（原型：仅从本地列表移除）`)
-    return
+    await refreshAll()
+  } catch (error) {
+    setNotice('error', messageOf(error))
   }
-
-  const result = store.remove(file, operatorName())
-  if (result === 'processing') {
-    setNotice('error', `「${file.name}」正在处理，暂时不能删除`)
-    return
-  }
-  if (result === 'referenced') {
-    setNotice('error', `「${file.name}」被 ${file.references} 个知识库引用，无法删除`)
-    return
-  }
-  if (selectedId.value === file.id) {
-    selectedId.value = null
-  }
-  setNotice('success', `已删除「${file.name}」，可在回收站恢复（保留 ${RETENTION_DAYS} 天）`)
 }
 
-function restoreFile(file: FileItem): void {
-  const result = store.restore(file)
-  if (result === 'conflict') {
-    setNotice('error', `「${file.name}」无法恢复：同租户已有相同内容的文件`)
-    return
+async function restoreFile(file: FileItem): Promise<void> {
+  try {
+    await store.restore(file)
+    setNotice('success', `已恢复「${file.name}」`)
+    await refreshAll()
+  } catch (error) {
+    setNotice('error', messageOf(error))
   }
-  setNotice('success', `已恢复「${file.name}」`)
 }
 
 function daysLeft(file: FileItem): number {
@@ -253,83 +269,37 @@ function daysLeft(file: FileItem): number {
 }
 
 function handleOpen(file: FileItem): void {
-  openDetail(file.id)
+  void openDetail(file.id)
 }
 
-type NextAction = { key: 'chunk' | 'embed'; label: string }
+async function handleUpload(payload: { files: File[]; rejected: string[] }): Promise<void> {
+  uploading.value = true
+  try {
+    const result = await store.uploadFiles(payload.files)
+    uploadOpen.value = false
+    viewMode.value = 'active'
+    await refreshAll()
 
-function nextActionOf(file: FileItem): NextAction | null {
-  if (file.status === 'pending') {
-    return { key: 'chunk', label: '分片' }
-  }
-  if (file.status === 'failed') {
-    return { key: 'chunk', label: '重试' }
-  }
-  if (file.status === 'chunked') {
-    return { key: 'embed', label: 'RAG' }
-  }
-  return null
-}
-
-function runNext(file: FileItem): void {
-  const action = nextActionOf(file)
-  if (action?.key === 'chunk') {
-    startChunking(file)
-  } else if (action?.key === 'embed') {
-    startEmbedding(file)
-  }
-}
-
-function operatorName(): string {
-  return auth.nickname || auth.username || '当前用户'
-}
-
-function startChunking(file: FileItem): void {
-  const started = store.startChunking(file, operatorName(), (done) => {
-    if (done.status === 'failed') {
-      setNotice('error', `「${done.name}」${done.failureReason ?? '分片失败'}`)
+    const parts: string[] = []
+    if (result.added > 0) {
+      parts.push(`新增 ${result.added} 个（未处理）`)
+    }
+    if (result.reused > 0) {
+      parts.push(`${result.reused} 个内容重复已复用`)
+    }
+    if (payload.rejected.length > 0) {
+      parts.push(`${payload.rejected.length} 个被拒绝`)
+    }
+    if (result.errors.length > 0) {
+      setNotice('error', [...parts, ...result.errors].join('；'))
       return
     }
-    setNotice('success', `「${done.name}」分片完成，共 4 片；下一步执行 RAG`)
-  })
-  if (started) {
-    setNotice('info', `正在分片：「${file.name}」${file.attempts && file.attempts > 1 ? `（第 ${file.attempts} 次）` : ''}`)
+    setNotice(payload.rejected.length > 0 ? 'error' : 'info', parts.join('；') || '没有可上传的文件')
+  } catch (error) {
+    setNotice('error', messageOf(error))
+  } finally {
+    uploading.value = false
   }
-}
-
-function startEmbedding(file: FileItem): void {
-  const started = store.startEmbedding(file, operatorName(), (done) => {
-    setNotice('success', `「${done.name}」已就绪，可以查看分片了`)
-  })
-  if (started) {
-    setNotice('info', `正在向量化：「${file.name}」`)
-  }
-}
-
-function handleUpload(payload: { files: Array<{ name: string; size: number; type: FileType }>; rejected: string[] }): void {
-  uploadOpen.value = false
-  viewMode.value = 'active'
-  const result = store.addFiles(payload.files, operatorName())
-
-  const parts: string[] = []
-  if (result.added.length > 0) {
-    parts.push(`新增 ${result.added.length} 个（未处理）`)
-  }
-  if (result.reused.length > 0) {
-    parts.push(`${result.reused.length} 个内容重复已复用`)
-  }
-  if (payload.rejected.length > 0) {
-    parts.push(`${payload.rejected.length} 个被拒绝`)
-  }
-
-  const sameName = result.added.some((added) =>
-    store.files.some((file) => file.id !== added.id && !file.deletedAt && file.name === added.name),
-  )
-  if (sameName) {
-    parts.push('同名文件已存在，新内容作为新文件入库；替换请删除旧文件')
-  }
-
-  setNotice(payload.rejected.length > 0 ? 'error' : 'info', parts.join('；') || '没有可上传的文件')
 }
 
 function clearFilters(): void {
@@ -384,6 +354,9 @@ onBeforeUnmount(() => {
   if (noticeTimer) {
     clearTimeout(noticeTimer)
   }
+  if (loadTimer) {
+    clearTimeout(loadTimer)
+  }
 })
 </script>
 
@@ -394,7 +367,7 @@ onBeforeUnmount(() => {
         文件
       </h1>
       <p class="mt-1 text-sm text-slate-500">
-        上传后为「未处理」，需要依次执行「分片」和「RAG」向量化，完成后才能查看。当前为静态原型，数据来自前端 mock。
+        上传后为「未处理」；分片与 RAG 将在下一阶段接入。列表、回收站与详情已接真实接口。
       </p>
     </header>
 
@@ -612,19 +585,6 @@ onBeforeUnmount(() => {
                     </Button>
 
                     <Button
-                      v-if="nextActionOf(file)"
-                      variant="secondary"
-                      size="sm"
-                      @click="runNext(file)"
-                    >
-                      {{ nextActionOf(file)?.label }}
-                    </Button>
-                    <span
-                      v-else-if="store.isProcessing(file)"
-                      class="px-2 text-xs text-slate-500"
-                    >处理中…</span>
-
-                    <Button
                       variant="ghost"
                       size="sm"
                       class="text-red-700 hover:bg-red-50"
@@ -659,7 +619,7 @@ onBeforeUnmount(() => {
                 </td>
               </tr>
 
-              <tr v-if="filtered.length === 0">
+              <tr v-if="store.files.length === 0">
                 <td
                   colspan="9"
                   class="px-4 py-12 text-center"
@@ -690,17 +650,17 @@ onBeforeUnmount(() => {
         </div>
 
         <footer class="flex items-center justify-between border-t border-slate-200 px-4 py-2">
-          <span class="text-xs text-slate-500">共 {{ filtered.length }} 个文件，每页 {{ LIST_PAGE_SIZE }} 个</span>
+          <span class="text-xs text-slate-500">共 {{ store.total }} 个文件，每页 {{ LIST_PAGE_SIZE }} 个</span>
           <Pagination
             v-model:page="page"
-            :total="filtered.length"
+            :total="store.total"
             :page-size="LIST_PAGE_SIZE"
           />
         </footer>
       </div>
 
       <p class="mt-2 text-xs text-slate-500">
-        * 引用数为知识库模块接入前的示例数据。
+        * 引用数在知识库模块接入前恒为 0。
       </p>
     </template>
 
@@ -736,7 +696,8 @@ onBeforeUnmount(() => {
           <template v-if="selected.status === 'pending'">
             <Button
               size="sm"
-              @click="startChunking(selected)"
+              disabled
+              title="分片将在下一阶段接入"
             >
               分片
             </Button>
@@ -744,7 +705,8 @@ onBeforeUnmount(() => {
           <template v-else-if="selected.status === 'failed'">
             <Button
               size="sm"
-              @click="startChunking(selected)"
+              disabled
+              title="重试将在下一阶段接入"
             >
               重试
             </Button>
@@ -753,13 +715,15 @@ onBeforeUnmount(() => {
             <Button
               variant="secondary"
               size="sm"
-              @click="startChunking(selected)"
+              disabled
+              title="分片与 RAG 将在下一阶段接入"
             >
               重新分片
             </Button>
             <Button
               size="sm"
-              @click="startEmbedding(selected)"
+              disabled
+              title="RAG 将在下一阶段接入"
             >
               执行 RAG
             </Button>
@@ -768,14 +732,16 @@ onBeforeUnmount(() => {
             <Button
               variant="secondary"
               size="sm"
-              @click="startChunking(selected)"
+              disabled
+              title="分片与 RAG 将在下一阶段接入"
             >
               重新分片
             </Button>
             <Button
               variant="secondary"
               size="sm"
-              @click="startEmbedding(selected)"
+              disabled
+              title="RAG 将在下一阶段接入"
             >
               重新 RAG
             </Button>
@@ -946,7 +912,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div
-          v-if="selected.chunks.length === 0"
+          v-if="store.chunkTotal === 0"
           class="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500"
         >
           {{ chunkEmptyHint }}
@@ -975,12 +941,12 @@ onBeforeUnmount(() => {
 
         <div class="mt-4 flex items-center justify-between">
           <span class="text-xs text-slate-500">
-            共 {{ selected.chunks.length }} 片，每页 {{ CHUNK_PAGE_SIZE }} 片
+            共 {{ store.chunkTotal }} 片，每页 {{ CHUNK_PAGE_SIZE }} 片
           </span>
           <Pagination
-            v-if="selected.chunks.length > CHUNK_PAGE_SIZE"
+            v-if="store.chunkTotal > CHUNK_PAGE_SIZE"
             v-model:page="chunkPage"
-            :total="selected.chunks.length"
+            :total="store.chunkTotal"
             :page-size="CHUNK_PAGE_SIZE"
           />
         </div>
@@ -989,6 +955,7 @@ onBeforeUnmount(() => {
 
     <FileUploadDrawer
       :open="uploadOpen"
+      :uploading="uploading"
       @close="uploadOpen = false"
       @submit="handleUpload"
     />

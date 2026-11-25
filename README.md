@@ -10,6 +10,7 @@
 | 后端 | Spring Boot 3.5 + Java 21 + Maven，单模块 |
 | 数据访问 | MyBatis-Plus + Flyway |
 | 数据库 | PostgreSQL 17 + pgvector |
+| 对象存储 | MinIO（S3 兼容，私有桶） |
 | Web 层 | Spring MVC + SseEmitter |
 | Agent 运行时 | AgentScope Java 2.0（随 chat 模块引入，摘要见 [docs/agentscope-java.md](docs/agentscope-java.md)） |
 
@@ -33,13 +34,15 @@ docs/       设计文档与 ADR
 
 ## 本地启动
 
-1. 起数据库
+1. 起数据库与对象存储
 
 ```bash
 cd deploy
 cp .env.example .env
 docker compose up -d
 ```
+
+MinIO 控制台：<http://localhost:9001>（默认 `harness` / `harness123`），桶 `harness-files` 由后端启动时自动创建。
 
 2. 起后端（默认 8090，8080 常被别的服务占用）
 
