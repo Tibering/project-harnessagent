@@ -13,7 +13,8 @@ export interface ComponentDoc {
   details: string[]
   /** 依赖的后端接口；为空表示纯前端。 */
   apis: DocApi[]
-  status: 'ready' | 'placeholder' | 'prototype'
+  /** ready = 全部接入；partial = 部分接口已接入；prototype = 仅前端原型；placeholder = 占位。 */
+  status: 'ready' | 'partial' | 'prototype' | 'placeholder'
   /** 补充说明，例如数据来源或后续计划。 */
   note?: string
 }
@@ -60,7 +61,7 @@ export const COMPONENT_DOCS: ComponentDoc[] = [
       { method: 'POST', path: '/api/files/{id}/restore', note: '恢复' },
       { method: 'POST', path: '/api/files/{id}/purge', note: '不可逆删除' },
     ],
-    status: 'ready',
-    note: '上传/列表/详情/回收站已接真实接口与 MinIO；分片与向量化在下一阶段接入。接口契约见 docs/db/file/spec.md，选型与流程见 docs/design/file-management.md，DDL 见 docs/db/file/schema.sql。',
+    status: 'partial',
+    note: '部分接入：上传、列表、详情、回收站、恢复与彻底删除已走真实接口和 MinIO；分片与向量化仍为下一阶段。接口契约见 docs/db/file/spec.md，选型与流程见 docs/design/file-management.md，DDL 见 docs/db/file/schema.sql。',
   },
 ]

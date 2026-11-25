@@ -59,12 +59,15 @@ const activeDoc = computed<ComponentDoc | undefined>(() =>
   COMPONENT_DOCS.find((doc) => doc.key === activeKey.value),
 )
 
-function statusOf(doc?: ComponentDoc): { label: string; tone: 'info' | 'neutral' | 'warning' } {
+function statusOf(doc?: ComponentDoc): { label: string; tone: 'info' | 'success' | 'warning' | 'neutral' } {
   if (!doc) {
     return { label: '待补充', tone: 'warning' }
   }
   if (doc.status === 'ready') {
-    return { label: '已接入', tone: 'info' }
+    return { label: '已接入', tone: 'success' }
+  }
+  if (doc.status === 'partial') {
+    return { label: '部分接入', tone: 'warning' }
   }
   if (doc.status === 'prototype') {
     return { label: '原型', tone: 'neutral' }
