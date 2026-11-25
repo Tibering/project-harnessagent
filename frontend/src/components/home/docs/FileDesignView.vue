@@ -50,12 +50,12 @@ const middleware: MiddlewareRow[] = [
   {
     slot: '向量化',
     choice: 'DashScope `text-embedding-v3`（1024 维）',
-    reason: '10 条/批、串行、60s 超时、3 次重试、断点续跑；不做本地模型，也不做多模型切换。',
+    reason: '10 条/批（官方硬限制）、串行、60s 超时、3 次重试、断点续跑；框架 EmbeddingModel 只有单条接口，批量客户端自建。',
   },
   {
     slot: '解析 / 分片',
-    choice: 'agentscope reader + 自研薄 chunker',
-    reason: 'PDFBox / docx / Tika 的边界交给 reader；500 字 / 50 重叠 / 段落优先是产品规则，不藏进框架默认值。',
+    choice: 'agentscope reader + 自研 chunker',
+    reason: 'PDFBox / docx / Tika 的边界交给 reader；框架 chunker 对超长段落按字符硬切，所以 500/50/段落优先/按标点自己实现。',
   },
   {
     slot: '上传通道',

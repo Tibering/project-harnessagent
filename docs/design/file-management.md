@@ -11,11 +11,15 @@
 | 原始字节 | MinIO，私有桶 `harness-files`，key = `{tenant_id}/{yyyyMM}/{sha256}.{ext}` | 不选本地目录：迁移、备份、多副本都要重做；内容寻址让重复 put 天然幂等 |
 | 任务执行 | `ThreadPoolTaskExecutor`（core 2 / max 4 / queue 100）+ `ingest_task` 表 | 不选 RabbitMQ / Redis Stream：单实例、量级小；保留「任务表 + 消费者」形态，换 MQ 只换消费者、不改表 |
 | 定时任务 | Spring `@Scheduled`：对账 60s、回收站清理每日 03:00、桶对账每日 03:30 | 不引 Quartz / XXL-Job：低频任务不值得一套调度中心 |
-| 向量化 | DashScope `text-embedding-v3`，1024 维；10 条/批、串行、60s 超时、3 次重试、断点续跑 | 不选本地模型：需要 GPU 运维；本期也不做多模型切换 |
-| 解析 / 分片 | agentscope `rag-simple` 的 reader（PDFBox / docx / Tika）+ 自研薄 chunker | 不用框架默认分片参数：「500 字 / 50 重叠 / 段落优先 / 超长按标点」是产品规则 |
+| 向量化 | DashScope `text-embedding-v3`，1024 维；10 条/批、串行、60s 超时、3 次重试、断点续跑 | 不选本地模型；框架 `EmbeddingModel` 只有单条接口，批量客户端自建 |
+| 解析 / 分片 | agentscope `rag-simple` 的 reader（PDFBox / docx / Tika）+ 自研 chunker | 框架 `TextChunker` 对超长段落按字符硬切，不满足「按标点」；解析交给 reader，但只取纯文本 |
 | 上传通道 | 后端中转 multipart，`max-file-size=20MB`、`max-request-size=25MB`，信号量 4 并发，超限 429 | 不选预签名直传：20MB 中转无压力，且能在一处完成 Mime 嗅探 + sha256 + 去重 |
 
 新增依赖：`minio-java`、`agentscope-extensions-rag-simple`（含 Tika / PDFBox）。`deploy/docker-compose.yml` 需增加 minio 服务与数据卷。
+
+> 注：`10 条/批` 是 DashScope 对 `text-embedding-v3` 的硬限制（官方同步 API 文档，2026-11-25 核对）；
+> `60s` 超时、`3 次重试`、`5s` 退避是自定值，压测后调整。解析侧的 reader 已核对 2.0.4 源码：
+> 二进制文件用 `ReaderInput.fromPath`，`Document` 已标 `forRemoval`，必须经适配层转纯文本。
 
 ## 2. 关键不变量
 

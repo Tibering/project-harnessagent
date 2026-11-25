@@ -32,14 +32,14 @@
 | D-17 | `file` 记录 `chunk_spec_version`、`parser_version`；与当前配置不一致即视为「需重建」，不存布尔标记 |
 | D-18 | 上传安全：服务端 MIME 嗅探 + 扩展名白名单双重校验；解析在受限线程池并设超时 |
 | D-19 | 本期不做独立审计表与租户配额，作为认证 / 多租户阶段的后续项 |
-| D-20 | 向量表自管 `file_chunk`，只复用 agentscope 的 reader 与 embedding 客户端；不引入 `PgVectorStore` 的表 |
+| D-20 | 向量表自管 `file_chunk`；只复用 agentscope 的 reader，embedding 走自建 DashScope 批量客户端（框架 `EmbeddingModel` 只支持单条）；不引入 `PgVectorStore` 的表 |
 | D-21 | 重建分片引入批次 `generation`：新批次取该文件历史最大值 + 1（无历史为 1）；新批次向量化成功后才切换 `file.active_chunk_generation`，旧批次同事务软删 |
 | D-22 | 原始字节存 MinIO 私有桶，key 为 `{tenant_id}/{yyyyMM}/{sha256}.{ext}`；不做预签名直传与原文下载 |
 | D-23 | 任务执行用单实例进程内线程池 + `ingest_task` 表，不引入 MQ；重启由启动对账兜底 |
 | D-24 | 进度回传用轮询：详情 2s，列表 3s 且仅当前页存在处理中文件时 |
 | D-25 | 上传走服务端中转 multipart，同租户 4 并发，超限 429；去重命中返回 200 + `deduplicated: true` |
 | D-26 | 上传成功后停在 `pending`，分片与向量化都由人工触发 |
-| D-27 | 解析复用 agentscope reader（PDFBox / docx / Tika），分片自研薄封装，固定 500 字 / 50 重叠 / 段落优先 |
+| D-27 | 解析复用 agentscope reader（PDFBox / docx / Tika）；分片自研，固定 500 字 / 50 重叠 / 段落优先 / 超长按标点（框架 `TextChunker` 的超长段落是按字符硬切，不满足） |
 | D-28 | `ingest_task` 记录目标批次 `generation`，重试与对账按批次定位 |
 
 ## 3. 状态机
@@ -129,6 +129,7 @@ pending ──chunk──▶ chunking ──ok──▶ chunked ──embed─�
 - 审计表、租户配额为显式后续项（D-19），上线前必须补齐或书面接受风险。
 - MIME 嗅探依赖 Tika detect，与 RAG reader 的 Tika 依赖同源，引入时统一版本。
 - `uploader_id` 指向体验期内存用户，暂无外键；正式认证落地后再评估。
+- agentscope 的 `Document` / `Knowledge` 自 2.0.0 起标 `forRemoval`：解析必须经 `TextExtractor` 适配层，对外只暴露纯文本；`ReaderInput` 对二进制文件要用 `fromPath`，不是 `fromFile`。
 - HNSW 索引参数（`m`、`ef_construction`）需按量级压测后调整；本期先建默认参数索引。
 - **HNSW 是索引后过滤**：`generation = active` 不参与索引扫描，候选集混有旧批次，可能凑不满 top-k。体验期（chunk < 10 万）可接受；上量后改用 `hnsw.iterative_scan = relaxed_order`，或按 active 集合重建索引。取舍见 `docs/adr/0005-hnsw-post-filter.md`。
 - 20MB 上限与 500 字分片参数需要按真实文档回归一次。
