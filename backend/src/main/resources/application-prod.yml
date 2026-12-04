@@ -6,8 +6,8 @@ spring:
   flyway:
     validate-on-migrate: true
   datasource:
-    hikari:
-      maximum-pool-size: 20
+    druid:
+      max-active: 20
 
 management:
   endpoint:

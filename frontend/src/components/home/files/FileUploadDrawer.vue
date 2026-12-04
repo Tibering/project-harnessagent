@@ -5,15 +5,16 @@ import Button from '@/components/ui/button/Button.vue'
 import { ACCEPTED_TYPES, MAX_FILE_BYTES, extensionOf, formatSize, type FileType } from '@/mocks/files'
 
 interface PickedFile {
+  file: File
   name: string
   size: number
   type: FileType
 }
 
-const props = defineProps<{ open: boolean }>()
+const props = defineProps<{ open: boolean; uploading: boolean }>()
 const emit = defineEmits<{
   close: []
-  submit: [payload: { files: PickedFile[]; rejected: string[] }]
+  submit: [payload: { files: File[]; rejected: string[] }]
 }>()
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
@@ -21,10 +22,7 @@ const folderInputRef = ref<HTMLInputElement | null>(null)
 const panelRef = ref<HTMLElement | null>(null)
 const picked = ref<PickedFile[]>([])
 const errors = ref<string[]>([])
-const uploading = ref(false)
-const progress = ref(0)
 
-let progressTimer: ReturnType<typeof setInterval> | undefined
 let lastFocused: HTMLElement | null = null
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -33,12 +31,6 @@ const accept = computed(() => ACCEPTED_TYPES.map((ext) => `.${ext}`).join(','))
 const visible = computed(() => picked.value.slice(0, 5))
 
 function reset(): void {
-  if (progressTimer) {
-    clearInterval(progressTimer)
-    progressTimer = undefined
-  }
-  uploading.value = false
-  progress.value = 0
   picked.value = []
   errors.value = []
   if (fileInputRef.value) {
@@ -46,6 +38,12 @@ function reset(): void {
   }
   if (folderInputRef.value) {
     folderInputRef.value.value = ''
+  }
+}
+
+function requestClose(): void {
+  if (!props.uploading) {
+    emit('close')
   }
 }
 
@@ -63,7 +61,7 @@ function addFiles(files: File[]): void {
       nextErrors.push(`${file.name}：超过 ${formatSize(MAX_FILE_BYTES)}`)
       continue
     }
-    accepted.push({ name: file.name, size: file.size, type: ext })
+    accepted.push({ file, name: file.name, size: file.size, type: ext })
   }
 
   picked.value = [...picked.value, ...accepted]
@@ -129,24 +127,14 @@ function submit(): void {
     errors.value = ['请先选择文件或文件夹']
     return
   }
-  if (uploading.value) {
+  if (props.uploading) {
     return
   }
-
-  uploading.value = true
-  progress.value = 0
-  progressTimer = setInterval(() => {
-    progress.value = Math.min(100, progress.value + 10)
-    if (progress.value >= 100) {
-      if (progressTimer) {
-        clearInterval(progressTimer)
-        progressTimer = undefined
-      }
-      const payload = { files: picked.value, rejected: [...errors.value] }
-      uploading.value = false
-      emit('submit', payload)
-    }
-  }, 60)
+  // 真正的上传由父组件完成，这里只负责收集校验通过的 File。
+  emit('submit', {
+    files: picked.value.map((item) => item.file),
+    rejected: [...errors.value],
+  })
 }
 
 function focusableItems(): HTMLElement[] {
@@ -158,7 +146,7 @@ function focusableItems(): HTMLElement[] {
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === 'Escape') {
-    if (!uploading.value) {
+    if (!props.uploading) {
       emit('close')
     }
     return
@@ -210,7 +198,7 @@ onBeforeUnmount(() => {
   <div
     v-if="open"
     class="fixed inset-0 z-30 bg-slate-950/40"
-    @click="emit('close')"
+    @click="requestClose()"
   >
     <aside
       ref="panelRef"
@@ -232,7 +220,7 @@ onBeforeUnmount(() => {
           type="button"
           class="flex h-8 w-8 items-center justify-center rounded-lg text-slate-500 transition-colors duration-150 hover:bg-slate-100 hover:text-slate-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
           aria-label="关闭上传面板"
-          @click="emit('close')"
+          @click="requestClose()"
         >
           <X
             class="h-5 w-5"
@@ -355,18 +343,15 @@ onBeforeUnmount(() => {
           class="space-y-2"
         >
           <div class="h-1.5 w-full overflow-hidden rounded-full bg-slate-200">
-            <div
-              class="h-full rounded-full bg-blue-600 transition-all duration-100"
-              :style="{ width: `${progress}%` }"
-            />
+            <div class="h-full w-full animate-pulse rounded-full bg-blue-600" />
           </div>
           <p class="text-xs text-slate-500">
-            正在上传… {{ progress }}%
+            正在上传，请勿关闭…
           </p>
         </div>
 
         <div class="rounded-lg border border-slate-200 bg-slate-50 p-4 text-xs leading-5 text-slate-600">
-          原型说明：本页数据来自前端 mock，不会真正上传文件；上传后统一为「未处理」，需要在列表里逐个执行分片与 RAG。
+          上传后统一为「未处理」；分片与 RAG 在下一阶段接入。
           同名文件不会覆盖：内容不同会作为新文件入库，替换请删除旧文件后重新上传。
         </div>
       </div>
@@ -376,7 +361,7 @@ onBeforeUnmount(() => {
           variant="secondary"
           size="sm"
           :disabled="uploading"
-          @click="emit('close')"
+          @click="requestClose()"
         >
           取消
         </Button>

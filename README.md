@@ -9,7 +9,9 @@
 | 前端 | Vue 3 + Vite + TypeScript + Tailwind CSS 4 + shadcn-vue 风格组件 |
 | 后端 | Spring Boot 3.5 + Java 21 + Maven，单模块 |
 | 数据访问 | MyBatis-Plus + Flyway |
+| 连接池 | Druid 1.2.28（stat 过滤器，慢 SQL 超过 1s 记录） |
 | 数据库 | PostgreSQL 17 + pgvector |
+| 对象存储 | MinIO（S3 兼容，私有桶） |
 | Web 层 | Spring MVC + SseEmitter |
 | Agent 运行时 | AgentScope Java 2.0（随 chat 模块引入，摘要见 [docs/agentscope-java.md](docs/agentscope-java.md)） |
 
@@ -22,9 +24,19 @@ deploy/     docker compose 与环境变量示例
 docs/       设计文档与 ADR
 ```
 
+## 文档索引
+
+- 前端视觉规范与例外：[docs/design/frontend-style.md](docs/design/frontend-style.md)
+- 文件管理设计（选型、主流程、接口）：[docs/design/file-management.md](docs/design/file-management.md)
+- PDF 处理流程（配置驱动、区域分类、OCR、分片）：[docs/design/pdf-processing.md](docs/design/pdf-processing.md)
+- 文件管理规格（决策 D-01 ~ D-32、规则 R-001 ~ R-027）：[docs/db/file/spec.md](docs/db/file/spec.md)
+- 文件管理 DDL（与 Flyway 迁移一致）：[docs/db/file/schema.sql](docs/db/file/schema.sql)
+- AgentScope Java 摘要：[docs/agentscope-java.md](docs/agentscope-java.md)
+- 架构决策记录：[docs/adr/](docs/adr/)
+
 ## 本地启动
 
-1. 起数据库
+1. 起数据库与对象存储
 
 ```bash
 cd deploy
@@ -32,12 +44,30 @@ cp .env.example .env
 docker compose up -d
 ```
 
+MinIO 控制台：<http://localhost:9001>（默认 `harness` / `harness123`），桶 `harness-files` 由后端启动时自动创建。
+
 2. 起后端（默认 8090，8080 常被别的服务占用）
 
 ```bash
 cd backend
 mvn spring-boot:run            # 或 SERVER_PORT=xxxx mvn spring-boot:run
 ```
+
+### 后端日志
+
+- 同时输出到控制台与 `backend/logs/backend.log`，按天 + 20MB 滚动，保留 7 天。
+- 跟踪日志：`tail -f backend/logs/backend.log`（Windows 可用 `Get-Content -Wait`）。
+- 调级别：`LOG_LEVEL=DEBUG mvn spring-boot:run`；默认 `INFO`，`dev` profile 下本项目的包是 `DEBUG`。
+- 换目录：`LOG_PATH=D:/logs mvn spring-boot:run`。
+- 8090 被占用：`netstat -ano | findstr :8090` 找到 PID 后 `taskkill /F /PID <pid>`，再启动。
+
+### 连接池（Druid）
+
+- 默认 `initial-size=2` / `min-idle=2` / `max-active=10`，`prod` profile 提到 20。
+- 已启用 `stat` 过滤器，慢 SQL（> 1s）会打日志。
+- 监控页默认关闭。需要时显式打开（务必加账号密码）：
+  `spring.datasource.druid.stat-view-servlet.enabled=true`、`url-pattern=/druid/*`、`login-username` / `login-password`；
+  注意 servlet context-path 是 `/api`，实际地址为 <http://localhost:8090/api/druid/>。
 
 健康检查：<http://localhost:8090/api/actuator/health>
 接口文档：<http://localhost:8090/api/swagger-ui/index.html>

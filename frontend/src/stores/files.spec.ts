@@ -1,109 +1,119 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { useFilesStore } from './files'
-import type { FileType } from '@/mocks/files'
+import * as api from '@/api/files'
+import type { ApiFile } from '@/api/files'
 
-function upload(name: string, size: number, type: FileType = 'md') {
-  return { name, size, type }
+vi.mock('@/api/files', () => ({
+  fetchFiles: vi.fn(),
+  fetchFile: vi.fn(),
+  fetchChunks: vi.fn(),
+  uploadFile: vi.fn(),
+  deleteFile: vi.fn(),
+  restoreFile: vi.fn(),
+  purgeFile: vi.fn(),
+}))
+
+function apiFile(overrides: Partial<ApiFile> = {}): ApiFile {
+  return {
+    id: 'f-1',
+    name: 'notes.md',
+    type: 'md',
+    sizeBytes: 10,
+    uploader: 'alice',
+    status: 'pending',
+    references: 0,
+    referencedBy: [],
+    chunkCount: 0,
+    createdAt: '2026-11-25 10:00',
+    lastOperator: 'alice',
+    lastOperatedAt: '2026-11-25 10:00',
+    ...overrides,
+  }
+}
+
+function asFile(name: string) {
+  return { name } as File
 }
 
 describe('files store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    vi.useFakeTimers()
+    vi.clearAllMocks()
   })
 
-  afterEach(() => {
-    vi.useRealTimers()
-  })
+  it('加载列表时把接口行映射成页面模型', async () => {
+    vi.mocked(api.fetchFiles).mockResolvedValue({
+      items: [apiFile({ chunkCount: 3 })],
+      page: 1,
+      size: 5,
+      total: 1,
+    })
 
-  it('按名称和大小去重，忽略大小写', () => {
     const store = useFilesStore()
+    await store.load({ view: 'active', page: 1, size: 5 })
 
-    const first = store.addFiles([upload('A.md', 10)], 'alice')
-    const second = store.addFiles([upload('a.md', 10)], 'alice')
-
-    expect(first.added).toHaveLength(1)
-    expect(second.added).toHaveLength(0)
-    expect(second.reused).toHaveLength(1)
-    expect(second.reused[0].id).toBe(first.added[0].id)
+    expect(store.total).toBe(1)
+    expect(store.files[0]).toMatchObject({
+      id: 'f-1',
+      type: 'md',
+      uploader: 'alice',
+      chunkCount: 3,
+      references: 0,
+    })
   })
 
-  it('处理中或已被引用的文件不能删除', () => {
+  it('上传时聚合新增、去重与失败', async () => {
+    vi.mocked(api.uploadFile)
+      .mockResolvedValueOnce({ file: apiFile({ id: 'a' }), deduplicated: false })
+      .mockResolvedValueOnce({ file: apiFile({ id: 'b' }), deduplicated: true })
+      .mockRejectedValueOnce(new Error('文件超过大小限制'))
+
     const store = useFilesStore()
-    const file = store.addFiles([upload('b.md', 20)], 'alice').added[0]
+    const summary = await store.uploadFiles([asFile('a.md'), asFile('b.md'), asFile('c.md')])
 
-    file.status = 'chunking'
-    expect(store.remove(file)).toBe('processing')
-
-    file.status = 'pending'
-    file.references = 1
-    expect(store.remove(file)).toBe('referenced')
-
-    file.references = 0
-    expect(store.remove(file)).toBe('deleted')
-    expect(file.deletedAt).toBeTruthy()
-    expect(store.files.some((item) => item.id === file.id)).toBe(true)
+    expect(summary).toEqual({
+      added: 1,
+      reused: 1,
+      errors: ['c.md：文件超过大小限制'],
+    })
   })
 
-  it('恢复软删文件，同内容已被新文件占用时冲突', () => {
+  it('详情同时加载文件与分片，并在关闭时清空', async () => {
+    vi.mocked(api.fetchFile).mockResolvedValue(apiFile({ chunkCount: 1 }))
+    vi.mocked(api.fetchChunks).mockResolvedValue({
+      items: [{ id: 'c-1', index: 1, tokens: 12, text: 'hello', vectorized: false }],
+      page: 1,
+      size: 5,
+      total: 1,
+    })
+
     const store = useFilesStore()
-    const first = store.addFiles([upload('r.md', 60)], 'alice').added[0]
+    await store.loadDetail('f-1', 1, 5)
 
-    expect(store.remove(first)).toBe('deleted')
-    const second = store.addFiles([upload('r.md', 60)], 'alice').added[0]
-    expect(second.id).not.toBe(first.id)
+    expect(store.detail?.id).toBe('f-1')
+    expect(store.chunks[0]).toMatchObject({ index: 1, text: 'hello', vectorized: false })
+    expect(store.chunkTotal).toBe(1)
 
-    expect(store.restore(first)).toBe('conflict')
-
-    store.purge(second)
-    expect(store.restore(first)).toBe('restored')
-    expect(first.deletedAt).toBeUndefined()
+    store.clearDetail()
+    expect(store.detail).toBeNull()
+    expect(store.chunks).toHaveLength(0)
   })
 
-  it('分片完成后再向量化，分片状态与向量标记正确', () => {
+  it('处理中的状态判定与删除/恢复/彻底删除委托给接口', async () => {
     const store = useFilesStore()
-    const file = store.addFiles([upload('c.md', 30)], 'alice').added[0]
+    const processing = { status: 'chunking' } as never
+    const pending = { status: 'pending', id: 'f-1' } as never
 
-    store.startChunking(file)
-    expect(file.status).toBe('chunking')
-    vi.advanceTimersByTime(1_200)
+    expect(store.isProcessing(processing)).toBe(true)
+    expect(store.isProcessing(pending)).toBe(false)
 
-    expect(file.status).toBe('chunked')
-    expect(file.chunks).toHaveLength(4)
-    expect(file.chunks.every((chunk) => !chunk.vectorized)).toBe(true)
+    await store.remove(pending)
+    await store.restore(pending)
+    await store.purge(pending)
 
-    store.startEmbedding(file)
-    expect(file.status).toBe('embedding')
-    vi.advanceTimersByTime(1_200)
-
-    expect(file.status).toBe('ready')
-    expect(file.chunks.every((chunk) => chunk.vectorized)).toBe(true)
-  })
-
-  it('前 N 次分片失败，重试后成功', () => {
-    const store = useFilesStore()
-    const file = store.addFiles([upload('d.md', 40)], 'alice').added[0]
-    file.failUntilAttempt = 1
-
-    store.startChunking(file)
-    vi.advanceTimersByTime(1_200)
-    expect(file.status).toBe('failed')
-    expect(file.failureReason).toContain('第 1 次')
-
-    store.startChunking(file)
-    vi.advanceTimersByTime(1_200)
-    expect(file.status).toBe('chunked')
-    expect(file.chunks).toHaveLength(4)
-  })
-
-  it('reset 恢复种子数据', () => {
-    const store = useFilesStore()
-    const before = store.files.length
-    store.addFiles([upload('e.md', 50)], 'alice')
-    expect(store.files.length).toBe(before + 1)
-
-    store.reset()
-    expect(store.files.length).toBe(before)
+    expect(api.deleteFile).toHaveBeenCalledWith('f-1')
+    expect(api.restoreFile).toHaveBeenCalledWith('f-1')
+    expect(api.purgeFile).toHaveBeenCalledWith('f-1')
   })
 })

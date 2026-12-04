@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /**
  * 测试里生成身份的小工具：真实调用 /experience/session 拿 userId 与 sessionId。
@@ -45,5 +46,12 @@ public abstract class IdentityTestSupport extends PostgresTestSupport {
                         .header(USER_ID_HEADER, identity.path("userId").asText())
                         .header(SESSION_ID_HEADER, identity.path("sessionId").asText()))
                 .andReturn();
+    }
+
+    protected MockHttpServletRequestBuilder withIdentity(
+            MockHttpServletRequestBuilder builder, JsonNode identity) {
+        return builder
+                .header(USER_ID_HEADER, identity.path("userId").asText())
+                .header(SESSION_ID_HEADER, identity.path("sessionId").asText());
     }
 }

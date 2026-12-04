@@ -55,3 +55,6 @@ deploy/.env
 
 # 决策页是本机存档，不入库
 docs/answers/
+
+# 后端运行日志
+backend/logs/

@@ -20,17 +20,17 @@ const modes: Array<{ key: ViewMode; label: string }> = [
   <div>
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
-        <h2 class="text-xl font-semibold">
-          文件 DDL（草案）
-        </h2>
+        <h3 class="text-lg font-semibold">
+          文件 DDL
+        </h3>
         <p class="mt-1 text-xs text-slate-500">
-          来源：docs/db/file/schema.sql · 未执行、待签字
+          来源：docs/db/file/schema.sql · 已生成迁移并在本地库执行，待签字
         </p>
       </div>
 
       <div class="flex shrink-0 items-center gap-2">
         <Badge tone="warning">
-          DRAFT
+          待签字
         </Badge>
         <div
           class="inline-flex rounded-lg border border-slate-200 bg-white p-0.5"
@@ -62,6 +62,8 @@ const modes: Array<{ key: ViewMode; label: string }> = [
       三张表：<code class="rounded bg-slate-100 px-1 font-mono text-xs">file</code>、
       <code class="rounded bg-slate-100 px-1 font-mono text-xs">file_chunk</code>、
       <code class="rounded bg-slate-100 px-1 font-mono text-xs">ingest_task</code>。
+      分片按 <code class="rounded bg-slate-100 px-1 font-mono text-xs">generation</code> 分批，
+      检索只读 <code class="rounded bg-slate-100 px-1 font-mono text-xs">file.active_chunk_generation</code>；
       <code class="rounded bg-slate-100 px-1 font-mono text-xs">kb_file</code> 等知识库原型确定后再建；
       向量列固定 <code class="rounded bg-slate-100 px-1 font-mono text-xs">vector(1024)</code>。
     </p>
@@ -71,7 +73,7 @@ const modes: Array<{ key: ViewMode; label: string }> = [
       class="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-4"
     >
       <svg
-        viewBox="0 0 760 320"
+        viewBox="0 0 760 360"
         class="h-auto w-full"
         role="img"
         aria-label="file 一对多关联 file_chunk 与 ingest_task 的关系图"
@@ -98,7 +100,7 @@ const modes: Array<{ key: ViewMode; label: string }> = [
             x="10"
             y="110"
             width="240"
-            height="166"
+            height="184"
             rx="8"
             fill="#ffffff"
             stroke="#e2e8f0"
@@ -117,6 +119,7 @@ const modes: Array<{ key: ViewMode; label: string }> = [
           <text x="24" y="232" fill="#64748b" font-size="11">last_operator_name</text>
           <text x="24" y="250" fill="#64748b" font-size="11">chunk_spec_version</text>
           <text x="24" y="268" fill="#64748b" font-size="11">parser_version</text>
+          <text x="24" y="286" fill="#64748b" font-size="11">active_chunk_generation</text>
         </g>
 
         <g>
@@ -124,7 +127,7 @@ const modes: Array<{ key: ViewMode; label: string }> = [
             x="430"
             y="20"
             width="320"
-            height="120"
+            height="138"
             rx="8"
             fill="#ffffff"
             stroke="#e2e8f0"
@@ -138,8 +141,9 @@ const modes: Array<{ key: ViewMode; label: string }> = [
           >file_chunk</text>
           <text x="444" y="70" fill="#64748b" font-size="11">id · PK</text>
           <text x="444" y="88" fill="#64748b" font-size="11">file_id · FK → file.id</text>
-          <text x="444" y="106" fill="#64748b" font-size="11">chunk_index · content</text>
-          <text x="444" y="124" fill="#64748b" font-size="11">embedding vector(1024)</text>
+          <text x="444" y="106" fill="#64748b" font-size="11">generation</text>
+          <text x="444" y="124" fill="#64748b" font-size="11">chunk_index · content</text>
+          <text x="444" y="142" fill="#64748b" font-size="11">embedding vector(1024)</text>
         </g>
 
         <g>
@@ -147,7 +151,7 @@ const modes: Array<{ key: ViewMode; label: string }> = [
             x="430"
             y="190"
             width="320"
-            height="120"
+            height="138"
             rx="8"
             fill="#ffffff"
             stroke="#e2e8f0"
@@ -161,8 +165,9 @@ const modes: Array<{ key: ViewMode; label: string }> = [
           >ingest_task</text>
           <text x="444" y="240" fill="#64748b" font-size="11">id · PK</text>
           <text x="444" y="258" fill="#64748b" font-size="11">file_id · FK → file.id</text>
-          <text x="444" y="276" fill="#64748b" font-size="11">type · status</text>
-          <text x="444" y="294" fill="#64748b" font-size="11">attempt / max_attempts</text>
+          <text x="444" y="276" fill="#64748b" font-size="11">generation（目标批次）</text>
+          <text x="444" y="294" fill="#64748b" font-size="11">type · status</text>
+          <text x="444" y="312" fill="#64748b" font-size="11">attempt / max_attempts</text>
         </g>
       </svg>
 

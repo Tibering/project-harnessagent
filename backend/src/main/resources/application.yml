@@ -7,19 +7,58 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/harness_agent}
     username: ${DB_USER:harness}
     password: ${DB_PASSWORD:harness}
-    hikari:
-      maximum-pool-size: 10
-      minimum-idle: 2
+    driver-class-name: org.postgresql.Driver
+    druid:
+      initial-size: 2
+      min-idle: 2
+      max-active: 10
+      max-wait: 60000
+      validation-query: SELECT 1
+      test-while-idle: true
+      test-on-borrow: false
+      test-on-return: false
+      time-between-eviction-runs-millis: 60000
+      min-evictable-idle-time-millis: 300000
+      keep-alive: true
+      filters: stat
+      filter:
+        stat:
+          log-slow-sql: true
+          slow-sql-millis: 1000
   flyway:
     enabled: true
     locations: classpath:db/migration
   jackson:
     time-zone: Asia/Shanghai
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 25MB
 
 server:
   port: ${SERVER_PORT:8090}
   servlet:
     context-path: /api
+
+harness:
+  file:
+    storage: minio
+    max-bytes: 20971520
+    upload-concurrency: 4
+    retention-days: 30
+    jobs-enabled: ${FILE_JOBS_ENABLED:true}
+    chunk-spec-version: para500-overlap50-punct-v1
+    parser-version: tika-2.9.2/pdfbox-2.0.31
+    minio:
+      endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+      access-key: ${MINIO_ACCESS_KEY:harness}
+      secret-key: ${MINIO_SECRET_KEY:harness123}
+      bucket: ${MINIO_BUCKET:harness-files}
+  processing:
+    # PDF 处理并发与队列；处理参数本身全部来自流程版本，不在此处兜底
+    worker-count: ${PROCESSING_WORKERS:2}
+    queue-capacity: ${PROCESSING_QUEUE_CAPACITY:100}
+    jobs-enabled: ${PROCESSING_JOBS_ENABLED:true}
 
 management:
   endpoints:

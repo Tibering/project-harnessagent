@@ -17,5 +17,25 @@ services:
       timeout: 3s
       retries: 20
 
+  minio:
+    # 开发期用 latest；上生产前锁到具体 release tag 并做升级演练。
+    image: minio/minio:latest
+    container_name: harnessagent-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-harness}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-harness123}
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/minio/health/live || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   pgdata:
+  miniodata:

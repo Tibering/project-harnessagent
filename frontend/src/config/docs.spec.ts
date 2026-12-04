@@ -26,4 +26,12 @@ describe('component docs', () => {
 
     expect(new Set(keys).size).toBe(keys.length)
   })
+
+  it('状态取值在约定范围内', () => {
+    const allowed = new Set(['ready', 'partial', 'prototype', 'placeholder'])
+
+    for (const doc of COMPONENT_DOCS) {
+      expect(allowed.has(doc.status), `${doc.key} 的 status 非法：${doc.status}`).toBe(true)
+    }
+  })
 })
