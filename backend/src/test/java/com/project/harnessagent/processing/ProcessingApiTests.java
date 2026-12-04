@@ -49,7 +49,7 @@ class ProcessingApiTests extends PostgresTestSupport {
 
         JsonNode chunks = readJson(get("/files/" + fileId + "/chunks"));
         assertThat(chunks.path("data").path("items")).isNotEmpty();
-        assertThat(chunks.path("data").path("items").get(0).path("content").asText())
+        assertThat(chunks.path("data").path("items").get(0).path("text").asText())
                 .contains("Quarterly Report");
     }
 
