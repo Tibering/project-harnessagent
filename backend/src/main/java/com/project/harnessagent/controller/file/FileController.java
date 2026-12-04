@@ -2,13 +2,18 @@ package com.project.harnessagent.controller.file;
 
 import com.project.harnessagent.common.ApiResponse;
 import com.project.harnessagent.dto.file.FileChunkResponse;
+import com.project.harnessagent.dto.file.MarkdownDocument;
 import com.project.harnessagent.dto.file.FileResponse;
 import com.project.harnessagent.dto.file.PageResponse;
 import com.project.harnessagent.dto.file.UploadResponse;
 import com.project.harnessagent.service.file.FileService;
 import com.project.harnessagent.service.file.FileUploadService;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -57,6 +62,18 @@ public class FileController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(fileService.chunks(id, page, size));
+    }
+
+    @GetMapping(value = "/{id}/markdown", produces = "text/markdown;charset=UTF-8")
+    public ResponseEntity<String> markdown(@PathVariable UUID id) {
+        MarkdownDocument document = fileService.markdown(id);
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(document.filename(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType("text/markdown;charset=UTF-8"))
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .body(document.content());
     }
 
     @DeleteMapping("/{id}")

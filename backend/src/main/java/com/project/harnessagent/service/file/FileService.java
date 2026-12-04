@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.project.harnessagent.config.FileStorageProperties;
 import com.project.harnessagent.dto.file.FileChunkResponse;
+import com.project.harnessagent.dto.file.MarkdownDocument;
 import com.project.harnessagent.dto.file.FileResponse;
 import com.project.harnessagent.dto.file.PageResponse;
 import com.project.harnessagent.entity.file.FileEntity;
@@ -106,6 +107,32 @@ public class FileService {
                         row.isVectorized()))
                 .toList();
         return new PageResponse<>(items, safePage, safeSize, result.getTotal());
+    }
+
+    /**
+     * 合并文件最新、未删除分片批次。分片原文不变，仅以空行分隔。
+     */
+    public MarkdownDocument markdown(UUID id) {
+        FileEntity file = requireFile(id);
+        List<FileChunkRow> rows = chunkMapper.selectLatestContent(id);
+        if (rows.isEmpty()) {
+            throw new BizException(ErrorCode.CONFLICT, "文件尚无可导出的分片");
+        }
+
+        StringBuilder content = new StringBuilder();
+        for (FileChunkRow row : rows) {
+            if (!content.isEmpty()) {
+                content.append("\n\n");
+            }
+            content.append(row.getContent());
+        }
+        return new MarkdownDocument(markdownFilename(file.getName()), content.toString());
+    }
+
+    private static String markdownFilename(String originalName) {
+        int dot = originalName.lastIndexOf('.');
+        String stem = dot > 0 ? originalName.substring(0, dot) : originalName;
+        return stem + ".md";
     }
 
     public FileResponse delete(UUID id) {

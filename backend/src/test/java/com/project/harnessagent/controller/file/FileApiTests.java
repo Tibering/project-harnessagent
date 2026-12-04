@@ -24,6 +24,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.MvcResult;
@@ -164,6 +166,77 @@ class FileApiTests extends IdentityTestSupport {
 
         mvc.perform(withIdentity(get("/files/" + secondId), identity))
                 .andExpect(jsonPath("$.code").value(0));
+    }
+
+    @Test
+    void markdownExportsLatestGenerationInChunkOrderWithUtf8Filename() throws Exception {
+        JsonNode identity = enter("file-" + shortId(), "文件用户");
+        FileEntity file = insertFile("报告 \"测试\".pdf");
+        insertChunk(file, 1, 1, "old generation must not appear");
+        insertChunk(file, 2, 2, "second latest chunk");
+        insertChunk(file, 2, 1, "first latest chunk");
+
+        MvcResult result = mvc.perform(withIdentity(
+                        get("/files/" + file.getId() + "/markdown"), identity))
+                .andReturn();
+
+        assertEquals(200, result.getResponse().getStatus());
+        MediaType contentType = MediaType.parseMediaType(result.getResponse().getContentType());
+        assertTrue(contentType.isCompatibleWith(MediaType.parseMediaType("text/markdown")));
+        assertEquals(StandardCharsets.UTF_8, contentType.getCharset());
+        assertEquals("first latest chunk\n\nsecond latest chunk",
+                result.getResponse().getContentAsString(StandardCharsets.UTF_8));
+        ContentDisposition disposition = ContentDisposition.parse(
+                result.getResponse().getHeader("Content-Disposition"));
+        assertEquals("报告 \"测试\".md", disposition.getFilename());
+    }
+
+    @Test
+    void markdownExportRejectsFileWithoutChunks() throws Exception {
+        JsonNode identity = enter("file-" + shortId(), "文件用户");
+        FileEntity file = insertFile("empty.pdf");
+
+        MvcResult result = mvc.perform(withIdentity(
+                        get("/files/" + file.getId() + "/markdown"), identity))
+                .andReturn();
+
+        assertEquals(409, result.getResponse().getStatus());
+        assertEquals(40901, readJson(result).path("code").asInt());
+    }
+
+    private FileEntity insertFile(String name) throws Exception {
+        String hash = sha256(UUID.randomUUID().toString().getBytes(StandardCharsets.UTF_8));
+        OffsetDateTime now = OffsetDateTime.now();
+        FileEntity file = new FileEntity();
+        file.setId(UUID.randomUUID());
+        file.setTenantId("default");
+        file.setName(name);
+        file.setExt("pdf");
+        file.setMime("application/pdf");
+        file.setSizeBytes(1);
+        file.setContentHash(hash);
+        file.setStorageKey("default/202612/" + hash + ".pdf");
+        file.setStatus("chunked");
+        file.setActiveChunkGeneration(0);
+        file.setUploaderName("测试用户");
+        file.setLastOperatorName("测试用户");
+        file.setLastOperatedAt(now);
+        file.setChunkSpecVersion("test-chunk");
+        file.setParserVersion("test-parser");
+        file.setCreatedAt(now);
+        file.setUpdatedAt(now);
+        fileMapper.insert(file);
+        return file;
+    }
+
+    private void insertChunk(FileEntity file, int generation, int index, String content) {
+        jdbc.update("""
+                INSERT INTO file_chunk
+                    (id, file_id, tenant_id, generation, chunk_index, content, char_count)
+                VALUES (?::uuid, ?::uuid, ?, ?, ?, ?, ?)
+                """,
+                UUID.randomUUID().toString(), file.getId().toString(), file.getTenantId(),
+                generation, index, content, content.length());
     }
 
     private JsonNode upload(JsonNode identity, String name, byte[] content, int expectedStatus)

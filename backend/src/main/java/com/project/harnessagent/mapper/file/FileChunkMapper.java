@@ -5,12 +5,26 @@ import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.project.harnessagent.entity.file.FileChunkEntity;
 import java.util.UUID;
+import java.util.List;
 import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
 public interface FileChunkMapper extends BaseMapper<FileChunkEntity> {
+
+    @Select("""
+            SELECT c.id, c.chunk_index, c.token_count, c.content,
+                   (c.embedding IS NOT NULL) AS vectorized
+            FROM file_chunk c
+            WHERE c.file_id = #{fileId} AND c.deleted_at IS NULL
+              AND c.generation = (
+                  SELECT max(c2.generation) FROM file_chunk c2
+                  WHERE c2.file_id = #{fileId} AND c2.deleted_at IS NULL
+              )
+            ORDER BY c.chunk_index
+            """)
+    List<FileChunkRow> selectLatestContent(@Param("fileId") UUID fileId);
 
     @Select("""
             SELECT c.id, c.chunk_index, c.token_count, c.content,
