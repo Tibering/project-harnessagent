@@ -34,6 +34,19 @@ public class InMemoryFileStorage implements FileStorage {
     }
 
     @Override
+    public void get(String key, Path target) {
+        byte[] bytes = objects.get(key);
+        if (bytes == null) {
+            throw new IllegalStateException("对象不存在：" + key);
+        }
+        try {
+            Files.write(target, bytes);
+        } catch (IOException ex) {
+            throw new IllegalStateException("写入临时文件失败", ex);
+        }
+    }
+
+    @Override
     public List<StoredObject> listObjects() {
         return objects.keySet().stream()
                 .map(key -> new StoredObject(key, Instant.now()))

@@ -19,6 +19,9 @@ public interface FileStorage {
     /** 删除对象；对象不存在不报错。 */
     void delete(String key);
 
+    /** 下载对象到本地文件；不存在时抛异常。 */
+    void get(String key, Path target);
+
     /** 列出桶内全部对象，供孤儿对账使用。 */
     List<StoredObject> listObjects();
 

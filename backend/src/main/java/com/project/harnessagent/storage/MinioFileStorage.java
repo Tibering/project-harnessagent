@@ -83,6 +83,18 @@ public class MinioFileStorage implements FileStorage {
     }
 
     @Override
+    public void get(String key, Path target) {
+        try (InputStream in = client.getObject(io.minio.GetObjectArgs.builder()
+                .bucket(bucket)
+                .object(key)
+                .build())) {
+            Files.copy(in, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        } catch (Exception ex) {
+            throw new IllegalStateException("读取对象失败：" + key, ex);
+        }
+    }
+
+    @Override
     public List<StoredObject> listObjects() {
         try {
             List<StoredObject> objects = new ArrayList<>();

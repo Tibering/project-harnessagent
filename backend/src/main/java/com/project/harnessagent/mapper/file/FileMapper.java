@@ -95,6 +95,22 @@ public interface FileMapper extends BaseMapper<FileEntity> {
             """)
     int resetToPending(@Param("id") UUID id, @Param("operator") String operator);
 
+    @Update("""
+            UPDATE file SET status = #{status}, failure_reason = #{reason},
+                            chunk_spec_version = #{chunkSpecVersion},
+                            parser_version = #{parserVersion},
+                            last_operator_name = #{operator}, last_operated_at = now(),
+                            updated_at = now()
+            WHERE id = #{id}
+            """)
+    int updateProcessingStatus(
+            @Param("id") UUID id,
+            @Param("status") String status,
+            @Param("reason") String reason,
+            @Param("chunkSpecVersion") String chunkSpecVersion,
+            @Param("parserVersion") String parserVersion,
+            @Param("operator") String operator);
+
     class ExpiredFileRow {
 
         private UUID id;

@@ -46,4 +46,7 @@ public interface FileChunkMapper extends BaseMapper<FileChunkEntity> {
 
     @Delete("DELETE FROM file_chunk WHERE file_id = #{fileId}")
     int hardDeleteByFile(@Param("fileId") UUID fileId);
+
+    @Select("SELECT coalesce(max(generation), 0) FROM file_chunk WHERE file_id = #{fileId}")
+    int maxGeneration(@Param("fileId") UUID fileId);
 }
