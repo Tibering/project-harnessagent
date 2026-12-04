@@ -94,3 +94,20 @@ POST /processing/runs
 - 表格只做区域级保留与列间隙识别，不做单元格重建。
 - 扫描页 OCR 质量取决于所配模型；模型版本变化不属于「同版本可复现」。
 - 并发与吞吐未压测；`worker-count`/`queue-capacity` 是显式配置，不做自动扩缩。
+
+## 9. 前端与集成测试
+
+前端在文件列表中勾选一份或多份文件，点击「解析选中」，或在 PDF 详情点击「解析 PDF / 重试解析」：
+
+1. 在弹窗中明确选择租户方案；前端默认不选择方案，也不会填补配置缺项。
+2. 选择后读取方案最新 revision 并展示 revision、批次字节上限和重试次数；批次中混入非 PDF、无方案、缺少限额或超限时禁止提交。
+3. 点击「开始解析」后轮询运行状态；运行中禁止关闭弹窗，避免失去当前批次进度；结束后刷新文件列表与分片详情。
+
+后端 + MinIO + PostgreSQL 运行后，在仓库根目录执行：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/pdf-e2e.ps1 `
+  -PdfPath "E:\path\to\document.pdf"
+```
+
+脚本从 `deploy/processing/pdf-generic-template.json` 创建或发布新版本，上传给定 PDF，提交处理并轮询，最后打印分片预览。文字版 PDF 不需要 Ollama；扫描版 PDF 还需要 Ollama 已加载 Xiaomi OCR 模型。

@@ -34,7 +34,7 @@
 - 业务表已开始落库：`V20261125192341__file_init.sql` 建了 `file` / `file_chunk` / `ingest_task`（文件管理域）；后续建表仍先走建模讨论再写 migration，禁止 `ddl-auto`。
 - 已执行的迁移不要回改（Flyway 校验 checksum）；改表只能新增 `V<时间戳>__*.sql`。
 - 原始字节存 MinIO（`deploy/docker-compose.yml` 的 `minio` 服务，端口 9000/9001），业务代码只依赖 `storage.FileStorage` 端口。
-- 文件域已实现上传、列表、详情、分片查询、回收站、到期清理；PDF 解析与分片已通过 `/processing` 接口提供（见 `docs/design/pdf-processing.md`），前端对应按钮仍为禁用态；向量化在下一阶段接入。
+- 文件域已实现上传、列表、详情、分片查询、回收站、到期清理；PDF 解析与分片已通过 `/processing` 接口提供，文件管理支持多选 PDF、选方案并轮询运行状态（见 `docs/design/pdf-processing.md`）；向量化在下一阶段接入。
 
 ## 前端
 

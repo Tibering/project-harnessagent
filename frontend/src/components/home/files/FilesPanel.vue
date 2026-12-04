@@ -16,7 +16,9 @@ import ConfirmDialog from '@/components/ui/confirm/ConfirmDialog.vue'
 import Pagination from '@/components/ui/pagination/Pagination.vue'
 import { cn } from '@/lib/utils'
 import { useFilesStore } from '@/stores/files'
+import type { ApiRun } from '@/api/processing'
 import FileUploadDrawer from './FileUploadDrawer.vue'
+import ProcessingDialog from './ProcessingDialog.vue'
 import {
   formatSize,
   STATUS_META,
@@ -41,6 +43,9 @@ const notice = ref<Notice | null>(null)
 const viewMode = ref<'active' | 'trash'>('active')
 const uploading = ref(false)
 const confirmTarget = ref<{ file: FileItem; action: 'remove' | 'purge' } | null>(null)
+const selectedIds = ref<string[]>([])
+const processingOpen = ref(false)
+const processingFiles = ref<FileItem[]>([])
 const RETENTION_DAYS = 30
 
 const LIST_PAGE_SIZE = 5
@@ -108,10 +113,10 @@ const confirmMessage = computed(() => {
 const chunkEmptyHint = computed(() => {
   const status = selected.value?.status
   if (status === 'pending') {
-    return '尚未分片；分片将在下一阶段接入。'
+    return '尚未分片；点「解析 PDF」选择方案版本后执行。'
   }
   if (status === 'failed') {
-    return '分片失败；重试将在下一阶段接入。'
+    return '分片失败；可点「重试解析」重新执行。'
   }
   if (status === 'chunking') {
     return '正在分片，完成后显示分片结果。'
@@ -124,6 +129,7 @@ const chunkEmptyHint = computed(() => {
 
 watch([statusFilter, viewMode], () => {
   page.value = 1
+  clearSelection()
   if (viewMode.value === 'trash') {
     selectedId.value = null
     store.clearDetail()
@@ -133,10 +139,12 @@ watch([statusFilter, viewMode], () => {
 
 watch(keyword, () => {
   page.value = 1
+  clearSelection()
   scheduleLoad(300)
 })
 
 watch(page, () => {
+  clearSelection()
   scheduleLoad()
 })
 
@@ -272,6 +280,44 @@ function handleOpen(file: FileItem): void {
   void openDetail(file.id)
 }
 
+const selectedFiles = computed(() =>
+  store.files.filter((file) => selectedIds.value.includes(file.id)),
+)
+
+function toggleSelected(id: string): void {
+  selectedIds.value = selectedIds.value.includes(id)
+    ? selectedIds.value.filter((value) => value !== id)
+    : [...selectedIds.value, id]
+}
+
+function clearSelection(): void {
+  selectedIds.value = []
+}
+
+function openProcessing(files: FileItem[]): void {
+  if (files.length === 0) {
+    setNotice('error', '请先勾选要解析的 PDF')
+    return
+  }
+  processingFiles.value = files
+  processingOpen.value = true
+}
+
+async function onProcessingFinished(run: ApiRun): Promise<void> {
+  const succeeded = run.items.filter((item) => item.status === 'succeeded').length
+  const summary = `解析${run.status === 'partial' ? '部分完成' : run.status === 'failed' ? '失败' : '完成'}：${succeeded}/${run.items.length} 个文件成功`
+  setNotice(run.status === 'failed' ? 'error' : run.status === 'partial' ? 'info' : 'success', summary)
+  await refreshAll()
+  if (selectedId.value) {
+    try {
+      await store.loadDetail(selectedId.value, chunkPage.value, CHUNK_PAGE_SIZE)
+    } catch (error) {
+      setNotice('error', messageOf(error))
+    }
+  }
+  clearSelection()
+}
+
 async function handleUpload(payload: { files: File[]; rejected: string[] }): Promise<void> {
   uploading.value = true
   try {
@@ -367,7 +413,7 @@ onBeforeUnmount(() => {
         文件
       </h1>
       <p class="mt-1 text-sm text-slate-500">
-        上传后为「未处理」；分片与 RAG 将在下一阶段接入。列表、回收站与详情已接真实接口。
+        上传后为「未处理」；勾选 PDF 后可选方案版本解析并分片。列表、回收站与详情已接真实接口。
       </p>
     </header>
 
@@ -471,8 +517,20 @@ onBeforeUnmount(() => {
 
         <div
           v-if="viewMode === 'active'"
-          class="ml-auto"
+          class="ml-auto flex items-center gap-2"
         >
+          <Button
+            v-if="selectedIds.length > 0"
+            variant="secondary"
+            size="sm"
+            @click="openProcessing(selectedFiles)"
+          >
+            <Layers
+              class="h-4 w-4"
+              aria-hidden="true"
+            />
+            解析选中（{{ selectedIds.length }}）
+          </Button>
           <Button
             size="sm"
             @click="uploadOpen = true"
@@ -491,6 +549,12 @@ onBeforeUnmount(() => {
           <table class="w-full text-sm">
             <thead class="text-xs font-medium text-slate-600">
               <tr class="border-b border-slate-200 bg-slate-50">
+                <th
+                  v-if="viewMode === 'active'"
+                  class="h-10 w-10 px-4 text-left"
+                >
+                  <span class="sr-only">选择</span>
+                </th>
                 <th class="h-10 px-4 text-left">
                   名称
                 </th>
@@ -526,6 +590,20 @@ onBeforeUnmount(() => {
                 :key="file.id"
                 class="h-11 border-b border-slate-200 last:border-0 hover:bg-slate-50"
               >
+                <td
+                  v-if="viewMode === 'active'"
+                  class="px-4"
+                >
+                  <input
+                    type="checkbox"
+                    class="h-4 w-4 rounded border-slate-400 text-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
+                    :disabled="file.type !== 'pdf'"
+                    :title="file.type !== 'pdf' ? '本期只处理 PDF' : undefined"
+                    :checked="selectedIds.includes(file.id)"
+                    :aria-label="`选择 ${file.name}`"
+                    @change="toggleSelected(file.id)"
+                  >
+                </td>
                 <td class="px-4">
                   <button
                     v-if="viewMode === 'active'"
@@ -621,7 +699,7 @@ onBeforeUnmount(() => {
 
               <tr v-if="store.files.length === 0">
                 <td
-                  colspan="9"
+                  :colspan="viewMode === 'trash' ? 9 : 10"
                   class="px-4 py-12 text-center"
                 >
                   <Layers
@@ -696,34 +774,37 @@ onBeforeUnmount(() => {
           <template v-if="selected.status === 'pending'">
             <Button
               size="sm"
-              disabled
-              title="分片将在下一阶段接入"
+              :disabled="selected.type !== 'pdf'"
+              :title="selected.type !== 'pdf' ? '本期只处理 PDF' : undefined"
+              @click="openProcessing([selected])"
             >
-              分片
+              解析 PDF
             </Button>
           </template>
           <template v-else-if="selected.status === 'failed'">
             <Button
               size="sm"
-              disabled
-              title="重试将在下一阶段接入"
+              :disabled="selected.type !== 'pdf'"
+              :title="selected.type !== 'pdf' ? '本期只处理 PDF' : undefined"
+              @click="openProcessing([selected])"
             >
-              重试
+              重试解析
             </Button>
           </template>
           <template v-else-if="selected.status === 'chunked'">
             <Button
               variant="secondary"
               size="sm"
-              disabled
-              title="分片与 RAG 将在下一阶段接入"
+              :disabled="selected.type !== 'pdf'"
+              :title="selected.type !== 'pdf' ? '本期只处理 PDF' : '重新解析会产生新批次'"
+              @click="openProcessing([selected])"
             >
-              重新分片
+              重新解析
             </Button>
             <Button
               size="sm"
               disabled
-              title="RAG 将在下一阶段接入"
+              title="RAG 将在向量化阶段接入"
             >
               执行 RAG
             </Button>
@@ -732,10 +813,10 @@ onBeforeUnmount(() => {
             <Button
               variant="secondary"
               size="sm"
-              disabled
-              title="分片与 RAG 将在下一阶段接入"
+              :disabled="selected.type !== 'pdf'"
+              @click="openProcessing([selected])"
             >
-              重新分片
+              重新解析
             </Button>
             <Button
               variant="secondary"
@@ -958,6 +1039,13 @@ onBeforeUnmount(() => {
       :uploading="uploading"
       @close="uploadOpen = false"
       @submit="handleUpload"
+    />
+
+    <ProcessingDialog
+      :open="processingOpen"
+      :files="processingFiles"
+      @close="processingOpen = false"
+      @finished="onProcessingFinished"
     />
 
     <ConfirmDialog
