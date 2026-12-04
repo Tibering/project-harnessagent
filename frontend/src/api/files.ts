@@ -66,6 +66,39 @@ export async function fetchChunks(id: string, page: number, size: number): Promi
   return data.data
 }
 
+export interface MarkdownDocument {
+  content: string
+  filename: string
+}
+
+export async function fetchMarkdown(id: string): Promise<MarkdownDocument> {
+  const { data, headers } = await http.get<string>(`/files/${id}/markdown`, {
+    responseType: 'text',
+  })
+  const disposition = headers['content-disposition']
+  const filename = filenameFromContentDisposition(disposition)
+  return { content: data, filename }
+}
+
+function filenameFromContentDisposition(value: unknown): string {
+  if (typeof value !== 'string') {
+    throw new Error('Markdown 响应缺少下载文件名')
+  }
+  const encoded = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(value)
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded[1].trim())
+    } catch {
+      throw new Error('Markdown 下载文件名编码无效')
+    }
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(value)
+  if (plain?.[1]) {
+    return plain[1].trim()
+  }
+  throw new Error('Markdown 响应缺少下载文件名')
+}
+
 export async function uploadFile(file: File): Promise<{ file: ApiFile; deduplicated: boolean }> {
   const form = new FormData()
   form.append('file', file, file.name)

@@ -41,21 +41,23 @@
 **Interfaces:**
 - Produces: `FileChunkMapper.selectLatestContent(UUID fileId) -> List<FileChunkRow>`; `FileService.markdown(UUID id) -> MarkdownDocument(filename, content)`; `GET /files/{id}/markdown` returns `text/markdown;charset=UTF-8` with `Content-Disposition: attachment`.
 
-- [ ] **Step 1: Write failing API tests** for latest-generation-only output/order/separator, missing-chunk conflict, and UTF-8 filename header.
-- [ ] **Step 2: Run** `cd backend && mvn -Dtest=FileApiTests test`; expected: the new assertions fail because `/files/{id}/markdown` has no handler yet (current Spring fallback reaches `NoResourceFoundException`, wrapped as HTTP 500).
-- [ ] **Step 3: Implement latest-generation mapper query** using `deleted_at IS NULL`, `max(generation)`, and `ORDER BY chunk_index`.
-- [ ] **Step 4: Implement service/controller**: reuse `requireFile`; reject an empty result with `CONFLICT`; remove the source extension and append `.md`; return UTF-8 Markdown and RFC 5987 filename.
-- [ ] **Step 5: Run** `cd backend && mvn -Dtest=FileApiTests test`; expected: all File API tests pass.
-- [ ] **Step 6: Commit** `feat: 导出最新分片为Markdown`.
+- [x] **Step 1: Write failing API tests** for latest-generation-only output/order/separator, missing-chunk conflict, and UTF-8 filename header.
+- [x] **Step 2: Run** `cd backend && mvn -Dtest=FileApiTests test`; expected: the new assertions fail because `/files/{id}/markdown` has no handler yet (current Spring fallback reaches `NoResourceFoundException`, wrapped as HTTP 500).
+- [x] **Step 3: Implement latest-generation mapper query** using `deleted_at IS NULL`, `max(generation)`, and `ORDER BY chunk_index`.
+- [x] **Step 4: Implement service/controller**: reuse `requireFile`; reject an empty result with `CONFLICT`; remove the source extension and append `.md`; return UTF-8 Markdown and RFC 5987 filename.
+- [x] **Step 5: Run** `cd backend && mvn -Dtest=FileApiTests test`; expected: all File API tests pass.
+- [x] **Step 6: Commit** `feat: 导出最新分片为Markdown`.
 
 ### Task 2: In-app preview and Markdown download
 
 **Files:**
 - Modify: `frontend/package.json`, `frontend/pnpm-lock.yaml`
 - Modify: `frontend/src/api/files.ts`
+- Test: `frontend/src/api/files.spec.ts`
 - Create: `frontend/src/lib/markdown.ts`
 - Create: `frontend/src/lib/markdown.spec.ts`
 - Create: `frontend/src/components/home/files/MarkdownPreviewDialog.vue`
+- Test: `frontend/src/components/home/files/MarkdownPreviewDialog.spec.ts`
 - Modify: `frontend/src/components/home/files/FilesPanel.vue`
 - Modify: `docs/design/file-management.md`
 
@@ -63,12 +65,14 @@
 - Produces: `fetchMarkdown(id: string) -> Promise<{ content: string; filename: string }>`; `renderMarkdown(source: string) -> string` (sanitized HTML); `markdownDownloadName(originalName: string) -> string`.
 - Consumes: Task 1's `/files/{id}/markdown` response and headers.
 
-- [ ] **Step 1: Add dependencies** `marked`, `dompurify`, and `jsdom` (test-only); commit the lockfile with the existing pnpm version.
-- [ ] **Step 2: Write failing tests** for Markdown heading/list rendering, script/event/javascript URL removal, and source filename to `.md` conversion.
-- [ ] **Step 3: Run** `cd frontend && pnpm vitest run src/lib/markdown.spec.ts`; expected: FAIL because helpers are not implemented.
-- [ ] **Step 4: Implement API/helper functions**: fetch endpoint as text, parse `Content-Disposition`, render via `marked`, sanitize through DOMPurify, and derive `.md` download name.
-- [ ] **Step 5: Implement `MarkdownPreviewDialog.vue`** with loading/error/empty states, sanitized readable preview, and download button; expose `open`, `file`, `close` props/events.
-- [ ] **Step 6: Add detail actions** to `FilesPanel.vue`; hide/disable when there are no chunks and refresh the dialog data from the selected file.
-- [ ] **Step 7: Update file-management documentation** with preview/export endpoint.
-- [ ] **Step 8: Verify** `cd frontend && pnpm lint && pnpm test && pnpm build`; expected: clean lint, all tests passing, production build successful.
-- [ ] **Step 9: Commit** `feat: 支持预览和下载分片Markdown`.
+- [x] **Step 1: Add dependencies** `marked`, `dompurify`, and `jsdom` (test-only); commit the lockfile with the existing pnpm version.
+- [x] **Step 2: Write failing tests** for Markdown heading/list rendering, script/event/javascript URL removal, and source filename to `.md` conversion.
+- [x] **Step 3: Run** `cd frontend && pnpm vitest run src/lib/markdown.spec.ts`; expected: FAIL because helpers are not implemented.
+- [x] **Step 4: Implement API/helper functions**: fetch endpoint as text, parse `Content-Disposition`, render via `marked`, sanitize through DOMPurify, and derive `.md` download name.
+- [x] **Step 5: Write the component test first**: mount the dialog under jsdom with `createApp`, mock only the HTTP boundary, and assert fetched Markdown is rendered and download control is available.
+- [x] **Step 6: Implement `MarkdownPreviewDialog.vue`** with loading/error/empty states, sanitized readable preview, and download button; accept `open` and `Pick<FileItem, 'id' | 'name'> | null` props and emit `close`.
+- [x] **Step 7: Verify the component test** `cd frontend && pnpm vitest run src/components/home/files/MarkdownPreviewDialog.spec.ts`; expected: PASS.
+- [x] **Step 8: Add detail actions** to `FilesPanel.vue`; hide/disable when there are no chunks and refresh the dialog data from the selected file.
+- [x] **Step 9: Update file-management documentation** with preview/export endpoint.
+- [x] **Step 10: Verify** `cd frontend && pnpm lint && pnpm test && pnpm build`; expected: clean lint, all tests passing, production build successful.
+- [x] **Step 11: Commit** `feat: 支持预览和下载分片Markdown`.

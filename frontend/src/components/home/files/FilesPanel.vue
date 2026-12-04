@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ArrowLeft,
   CircleAlert,
+  Download,
+  Eye,
   Layers,
   Link2,
   Plus,
@@ -15,9 +17,12 @@ import Button from '@/components/ui/button/Button.vue'
 import ConfirmDialog from '@/components/ui/confirm/ConfirmDialog.vue'
 import Pagination from '@/components/ui/pagination/Pagination.vue'
 import { cn } from '@/lib/utils'
+import { fetchMarkdown } from '@/api/files'
+import { downloadMarkdownFile } from '@/lib/markdown'
 import { useFilesStore } from '@/stores/files'
 import type { ApiRun } from '@/api/processing'
 import FileUploadDrawer from './FileUploadDrawer.vue'
+import MarkdownPreviewDialog from './MarkdownPreviewDialog.vue'
 import ProcessingDialog from './ProcessingDialog.vue'
 import {
   formatSize,
@@ -46,6 +51,8 @@ const confirmTarget = ref<{ file: FileItem; action: 'remove' | 'purge' } | null>
 const selectedIds = ref<string[]>([])
 const processingOpen = ref(false)
 const processingFiles = ref<FileItem[]>([])
+const markdownPreviewOpen = ref(false)
+const markdownDownloading = ref(false)
 const RETENTION_DAYS = 30
 
 const LIST_PAGE_SIZE = 5
@@ -316,6 +323,29 @@ async function onProcessingFinished(run: ApiRun): Promise<void> {
     }
   }
   clearSelection()
+}
+
+function openMarkdownPreview(): void {
+  if (!selected.value || store.chunkTotal === 0) {
+    return
+  }
+  markdownPreviewOpen.value = true
+}
+
+async function downloadLatestMarkdown(): Promise<void> {
+  if (!selected.value || store.chunkTotal === 0 || markdownDownloading.value) {
+    return
+  }
+  markdownDownloading.value = true
+  try {
+    const markdown = await fetchMarkdown(selected.value.id)
+    downloadMarkdownFile(markdown.content, markdown.filename)
+    setNotice('success', `已下载「${markdown.filename}」`)
+  } catch (error) {
+    setNotice('error', messageOf(error))
+  } finally {
+    markdownDownloading.value = false
+  }
 }
 
 async function handleUpload(payload: { files: File[]; rejected: string[] }): Promise<void> {
@@ -990,6 +1020,34 @@ onBeforeUnmount(() => {
           <h3 class="text-base font-semibold">
             分片预览
           </h3>
+          <div
+            v-if="store.chunkTotal > 0"
+            class="flex items-center gap-2"
+          >
+            <Button
+              variant="secondary"
+              size="sm"
+              @click="openMarkdownPreview()"
+            >
+              <Eye
+                class="h-4 w-4"
+                aria-hidden="true"
+              />
+              预览 Markdown
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              :disabled="markdownDownloading"
+              @click="downloadLatestMarkdown()"
+            >
+              <Download
+                class="h-4 w-4"
+                aria-hidden="true"
+              />
+              {{ markdownDownloading ? '准备下载…' : '下载 .md' }}
+            </Button>
+          </div>
         </div>
 
         <div
@@ -1046,6 +1104,12 @@ onBeforeUnmount(() => {
       :files="processingFiles"
       @close="processingOpen = false"
       @finished="onProcessingFinished"
+    />
+
+    <MarkdownPreviewDialog
+      :open="markdownPreviewOpen"
+      :file="selected ? { id: selected.id, name: selected.name } : null"
+      @close="markdownPreviewOpen = false"
     />
 
     <ConfirmDialog

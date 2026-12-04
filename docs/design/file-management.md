@@ -119,6 +119,7 @@ POST /files/{id}/restore
 | GET | `/files` | `view=active\|trash`、`status`、`keyword`、`page`、`size` |
 | GET | `/files/{id}` | 详情，不含 chunks |
 | GET | `/files/{id}/chunks` | 分片分页，默认 20 |
+| GET | `/files/{id}/markdown` | 合并最新未删除分片批次，返回 Markdown 下载内容；不保存副本 |
 | POST | `/files/{id}/chunk` | 首次分片 / 重新分片 |
 | POST | `/files/{id}/embed` | 首次向量化 / 重算当前批次 |
 | POST | `/files/{id}/retry` | 仅 failed |
