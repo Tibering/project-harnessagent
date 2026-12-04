@@ -33,6 +33,7 @@ function Invoke-ApiJson {
     $uri = "$BaseUrl$Path"
     $curlArgs = @('-sS', '-X', $Method.ToUpperInvariant(), '-H', 'Accept: application/json')
     $bodyFile = $null
+    $responseFile = Join-Path ([IO.Path]::GetTempPath()) (([guid]::NewGuid().ToString()) + '.response.json')
     if ($null -ne $Body) {
         if ($Body.ContainsKey('configuration')) {
             # Windows PowerShell ConvertTo-Json can stall on this nested JSON string;
@@ -48,18 +49,23 @@ function Invoke-ApiJson {
         [IO.File]::WriteAllText($bodyFile, $json, (New-Object Text.UTF8Encoding($false)))
         $curlArgs += @('-H', 'Content-Type: application/json; charset=utf-8', "--data-binary=@$bodyFile")
     }
+    $curlArgs += @('--output', $responseFile)
     try {
-        $response = & curl.exe @curlArgs $uri
+        & curl.exe @curlArgs $uri
         $curlExit = $LASTEXITCODE
+        $response = [IO.File]::ReadAllText($responseFile, [Text.Encoding]::UTF8)
     } finally {
         if ($bodyFile -and (Test-Path $bodyFile)) {
             Remove-Item -LiteralPath $bodyFile -Force
+        }
+        if (Test-Path $responseFile) {
+            Remove-Item -LiteralPath $responseFile -Force
         }
     }
     if ($curlExit -ne 0) {
         throw "无法连接 API：$uri（curl exit $curlExit）"
     }
-    $envelope = ($response -join "`n") | ConvertFrom-Json
+    $envelope = $response | ConvertFrom-Json
     $codeProperty = $envelope.PSObject.Properties['code']
     if ($null -ne $codeProperty) {
         if ([int]$envelope.code -ne 0) {
@@ -105,7 +111,13 @@ try {
 $revision = $version.data.revision
 
 Write-Host "上传 PDF：$PdfPath"
-$uploadRaw = & curl.exe -s -X POST "$BaseUrl/files" -F "file=@$PdfPath"
+$uploadResponseFile = Join-Path ([IO.Path]::GetTempPath()) (([guid]::NewGuid().ToString()) + '.upload.json')
+& curl.exe -sS -X POST "$BaseUrl/files" -F "file=@$PdfPath" --output $uploadResponseFile
+if ($LASTEXITCODE -ne 0) {
+    throw "PDF 上传失败（curl exit $LASTEXITCODE）"
+}
+$uploadRaw = [IO.File]::ReadAllText($uploadResponseFile, [Text.Encoding]::UTF8)
+Remove-Item -LiteralPath $uploadResponseFile -Force
 $upload = $uploadRaw | ConvertFrom-Json
 if ($upload.code -ne 0) {
     throw "上传失败：$uploadRaw"
