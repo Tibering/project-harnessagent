@@ -66,6 +66,14 @@ export async function fetchChunks(id: string, page: number, size: number): Promi
   return data.data
 }
 
+/** 原文件二进制，供详情页 PDF 查看器使用。 */
+export async function fetchFileContent(id: string): Promise<ArrayBuffer> {
+  const { data } = await http.get<ArrayBuffer>(`/files/${id}/content`, {
+    responseType: 'arraybuffer',
+  })
+  return data
+}
+
 export async function uploadFile(file: File): Promise<{ file: ApiFile; deduplicated: boolean }> {
   const form = new FormData()
   form.append('file', file, file.name)

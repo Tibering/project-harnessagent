@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import {
   ArrowLeft,
   CircleAlert,
@@ -17,6 +17,8 @@ import Pagination from '@/components/ui/pagination/Pagination.vue'
 import { cn } from '@/lib/utils'
 import { useFilesStore } from '@/stores/files'
 import FileUploadDrawer from './FileUploadDrawer.vue'
+
+const PdfViewer = defineAsyncComponent(() => import('./PdfViewer.vue'))
 import {
   formatSize,
   STATUS_META,
@@ -903,6 +905,24 @@ onBeforeUnmount(() => {
           </ol>
         </section>
       </div>
+
+      <section
+        v-if="selected.type === 'pdf'"
+        class="mt-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-base font-semibold">
+            PDF 预览
+          </h3>
+          <span class="text-xs text-slate-500">支持翻页、页码跳转、缩放</span>
+        </div>
+        <div class="mt-3">
+          <PdfViewer
+            :file-id="selected.id"
+            :file-name="selected.name"
+          />
+        </div>
+      </section>
 
       <section class="mt-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
         <div class="flex items-center justify-between">

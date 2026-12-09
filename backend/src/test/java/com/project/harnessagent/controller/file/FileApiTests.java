@@ -166,6 +166,37 @@ class FileApiTests extends IdentityTestSupport {
                 .andExpect(jsonPath("$.code").value(0));
     }
 
+    @Test
+    void streamsPdfContentForViewer() throws Exception {
+        JsonNode identity = enter("viewer-" + shortId(), "预览用户");
+        byte[] pdf = samplePdf();
+        String id = upload(identity, "doc.pdf", pdf, "application/pdf", 200)
+                .path("data").path("file").path("id").asText();
+
+        MvcResult result = mvc.perform(withIdentity(get("/files/" + id + "/content"), identity))
+                .andReturn();
+
+        assertEquals(200, result.getResponse().getStatus());
+        assertEquals("application/pdf", result.getResponse().getContentType());
+        byte[] body = result.getResponse().getContentAsByteArray();
+        assertTrue(body.length > 5);
+        assertEquals("%PDF-", new String(body, 0, 5, StandardCharsets.US_ASCII));
+    }
+
+    @Test
+    void pdfContentRejectsSoftDeletedFile() throws Exception {
+        JsonNode identity = enter("viewer-del-" + shortId(), "预览用户");
+        String id = upload(identity, "doc.pdf", samplePdf(), "application/pdf", 200)
+                .path("data").path("file").path("id").asText();
+        mvc.perform(withIdentity(delete("/files/" + id), identity)).andReturn();
+
+        MvcResult result = mvc.perform(withIdentity(get("/files/" + id + "/content"), identity))
+                .andReturn();
+
+        assertEquals(404, result.getResponse().getStatus());
+        assertEquals(40401, readJson(result).path("code").asInt());
+    }
+
     private JsonNode upload(JsonNode identity, String name, byte[] content, int expectedStatus)
             throws Exception {
         return upload(identity, name, content, "text/plain", expectedStatus);
@@ -185,6 +216,18 @@ class FileApiTests extends IdentityTestSupport {
     private static String sha256(byte[] content) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         return HexFormat.of().formatHex(digest.digest(content));
+    }
+
+    private static byte[] samplePdf() {
+        String pdf = """
+                %PDF-1.4
+                1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+                2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+                3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj
+                trailer<</Root 1 0 R>>
+                %%EOF
+                """;
+        return pdf.getBytes(StandardCharsets.US_ASCII);
     }
 
     private static String shortId() {

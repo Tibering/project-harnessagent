@@ -7,8 +7,15 @@ import com.project.harnessagent.dto.file.PageResponse;
 import com.project.harnessagent.dto.file.UploadResponse;
 import com.project.harnessagent.service.file.FileService;
 import com.project.harnessagent.service.file.FileUploadService;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
+import org.springframework.core.io.InputStreamResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -57,6 +64,24 @@ public class FileController {
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(fileService.chunks(id, page, size));
+    }
+
+    /** 原文件流，供详情页 PDF 查看器使用。 */
+    @GetMapping("/{id}/content")
+    public ResponseEntity<Resource> content(@PathVariable UUID id) {
+        FileService.FileContent content = fileService.content(id);
+        MediaType mediaType = content.contentType() == null
+                ? MediaType.APPLICATION_OCTET_STREAM
+                : MediaType.parseMediaType(content.contentType());
+        ContentDisposition disposition = ContentDisposition.inline()
+                .filename(content.fileName(), StandardCharsets.UTF_8)
+                .build();
+        return ResponseEntity.ok()
+                .contentType(mediaType)
+                .contentLength(content.size())
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .body(new InputStreamResource(content.stream()));
     }
 
     @DeleteMapping("/{id}")

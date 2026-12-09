@@ -36,6 +36,7 @@ dist-ssr/
 *.local
 .vite/
 coverage/
+frontend/public/pdfjs/
 
 # IDE
 .idea/

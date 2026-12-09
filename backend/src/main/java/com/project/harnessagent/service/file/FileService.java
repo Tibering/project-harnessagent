@@ -91,6 +91,25 @@ public class FileService {
         return toResponse(file, chunkMapper.countLatest(id));
     }
 
+    public FileContent content(UUID id) {
+        FileEntity file = requireFile(id);
+        if (file.getDeletedAt() != null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "文件不存在");
+        }
+        if (file.getStorageKey() == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "文件内容不存在");
+        }
+        try {
+            return new FileContent(storage.open(file.getStorageKey()), file.getSizeBytes(),
+                    file.getName(), file.getMime());
+        } catch (RuntimeException ex) {
+            throw new BizException(ErrorCode.INTERNAL_ERROR, "读取文件失败");
+        }
+    }
+
+    public record FileContent(java.io.InputStream stream, long size, String fileName, String contentType) {
+    }
+
     public PageResponse<FileChunkResponse> chunks(UUID id, int page, int size) {
         requireFile(id);
         int safePage = Math.max(1, page);

@@ -19,6 +19,9 @@ public interface FileStorage {
     /** 删除对象；对象不存在不报错。 */
     void delete(String key);
 
+    /** 以流读取对象，调用方负责关闭；不存在时抛错。 */
+    java.io.InputStream open(String key);
+
     /** 列出桶内全部对象，供孤儿对账使用。 */
     List<StoredObject> listObjects();
 

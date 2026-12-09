@@ -2,6 +2,7 @@ package com.project.harnessagent.storage;
 
 import com.project.harnessagent.config.FileStorageProperties;
 import io.minio.BucketExistsArgs;
+import io.minio.GetObjectArgs;
 import io.minio.ListObjectsArgs;
 import io.minio.MakeBucketArgs;
 import io.minio.MinioClient;
@@ -79,6 +80,15 @@ public class MinioFileStorage implements FileStorage {
             client.removeObject(RemoveObjectArgs.builder().bucket(bucket).object(key).build());
         } catch (Exception ex) {
             throw new IllegalStateException("删除对象失败：" + key, ex);
+        }
+    }
+
+    @Override
+    public InputStream open(String key) {
+        try {
+            return client.getObject(GetObjectArgs.builder().bucket(bucket).object(key).build());
+        } catch (Exception ex) {
+            throw new IllegalStateException("读取对象失败：" + key, ex);
         }
     }
 

@@ -1,7 +1,9 @@
 package com.project.harnessagent.support;
 
 import com.project.harnessagent.storage.FileStorage;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -31,6 +33,15 @@ public class InMemoryFileStorage implements FileStorage {
     @Override
     public void delete(String key) {
         objects.remove(key);
+    }
+
+    @Override
+    public InputStream open(String key) {
+        byte[] bytes = objects.get(key);
+        if (bytes == null) {
+            throw new IllegalStateException("对象不存在：" + key);
+        }
+        return new ByteArrayInputStream(bytes);
     }
 
     @Override
