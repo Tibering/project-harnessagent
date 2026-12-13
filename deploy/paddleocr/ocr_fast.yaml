@@ -1,0 +1,22 @@
+pipeline_name: OCR
+text_type: general
+use_doc_preprocessor: False
+use_textline_orientation: False
+
+SubModules:
+  TextDetection:
+    module_name: text_detection
+    model_name: PP-OCRv5_mobile_det
+    model_dir: null
+    limit_side_len: 736
+    limit_type: min
+    max_side_limit: 2400
+    thresh: 0.3
+    box_thresh: 0.6
+    unclip_ratio: 1.5
+  TextRecognition:
+    module_name: text_recognition
+    model_name: PP-OCRv5_mobile_rec
+    model_dir: null
+    batch_size: 16
+    score_thresh: 0.0

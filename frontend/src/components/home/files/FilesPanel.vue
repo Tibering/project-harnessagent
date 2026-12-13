@@ -3,9 +3,11 @@ import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue
 import {
   ArrowLeft,
   CircleAlert,
+  Download,
   Layers,
   Link2,
   Plus,
+  ScanText,
   Search,
   Trash2,
   X,
@@ -16,6 +18,8 @@ import ConfirmDialog from '@/components/ui/confirm/ConfirmDialog.vue'
 import Pagination from '@/components/ui/pagination/Pagination.vue'
 import { cn } from '@/lib/utils'
 import { useFilesStore } from '@/stores/files'
+import { fetchOcrJob, submitOcr, type OcrJob } from '@/api/ocr'
+import { buildLayoutOverlays } from '@/lib/pdfOverlay'
 import FileUploadDrawer from './FileUploadDrawer.vue'
 
 const PdfViewer = defineAsyncComponent(() => import('./PdfViewer.vue'))
@@ -44,6 +48,60 @@ const viewMode = ref<'active' | 'trash'>('active')
 const uploading = ref(false)
 const confirmTarget = ref<{ file: FileItem; action: 'remove' | 'purge' } | null>(null)
 const RETENTION_DAYS = 30
+
+const ocrJob = ref<OcrJob | null>(null)
+const ocrSubmitting = ref(false)
+const ocrError = ref<string | null>(null)
+const showOcrOverlays = ref(true)
+let ocrTimer: ReturnType<typeof setInterval> | undefined
+
+const layoutPages = computed(() => ocrJob.value?.result?.result?.layoutParsingResults ?? [])
+const ocrRunning = computed(
+  () => ocrJob.value?.status === 'queued' || ocrJob.value?.status === 'running',
+)
+const ocrPageCount = computed(() => layoutPages.value.length)
+const ocrOverlays = computed(() => buildLayoutOverlays(layoutPages.value))
+
+const BLOCK_LABELS: Record<string, string> = {
+  text: '正文',
+  content: '内容',
+  abstract: '摘要',
+  doc_title: '文档标题',
+  paragraph_title: '段落标题',
+  table: '表格',
+  table_title: '表格标题',
+  figure_title: '图片标题',
+  figure_table_chart_title: '图表标题',
+  image: '图片',
+  figure: '图片',
+  chart: '图表',
+  formula: '公式',
+  formula_number: '公式编号',
+  reference: '参考文献',
+  reference_content: '参考文献',
+  header: '页眉',
+  footer: '页脚',
+  number: '页码',
+  footnote: '脚注',
+  aside_text: '侧注',
+  algorithm: '算法',
+  seal: '印章',
+}
+
+function blockLabel(label?: string): string {
+  return label ? (BLOCK_LABELS[label] ?? label) : '内容'
+}
+
+/** 表格 block 的 content 是 HTML，这里只读文本节点，不执行任何脚本。 */
+function blockRows(content?: string): string[][] {
+  if (!content || typeof DOMParser === 'undefined') {
+    return []
+  }
+  const doc = new DOMParser().parseFromString(content, 'text/html')
+  return [...doc.querySelectorAll('tr')].map((row) =>
+    [...row.querySelectorAll('th,td')].map((cell) => cell.textContent?.trim() ?? ''),
+  )
+}
 
 const LIST_PAGE_SIZE = 5
 const CHUNK_PAGE_SIZE = 5
@@ -194,6 +252,7 @@ function setNotice(tone: NoticeTone, text: string): void {
 async function openDetail(id: string): Promise<void> {
   selectedId.value = id
   chunkPage.value = 1
+  resetOcr()
   try {
     await store.loadDetail(id, 1, CHUNK_PAGE_SIZE)
   } catch (error) {
@@ -204,7 +263,100 @@ async function openDetail(id: string): Promise<void> {
 
 function closeDetail(): void {
   selectedId.value = null
+  resetOcr()
   store.clearDetail()
+}
+
+function stopOcrPoll(): void {
+  if (ocrTimer) {
+    clearInterval(ocrTimer)
+    ocrTimer = undefined
+  }
+}
+
+function resetOcr(): void {
+  stopOcrPoll()
+  ocrJob.value = null
+  ocrError.value = null
+  ocrSubmitting.value = false
+  showOcrOverlays.value = true
+}
+
+function layoutText(): string {
+  const lines: string[] = []
+  layoutPages.value.forEach((layoutPage, index) => {
+    lines.push(`===== 第 ${index + 1} 页 =====`)
+    for (const block of layoutPage.prunedResult?.parsing_res_list ?? []) {
+      const content = block.block_content?.trim()
+      const label = block.block_label
+      if (label === 'table') {
+        const rows = blockRows(content)
+        if (rows.length > 0) {
+          rows.forEach((row) => lines.push(row.join(' | ')))
+        } else if (content) {
+          lines.push(content)
+        }
+      } else if (label === 'image' || label === 'figure' || label === 'chart') {
+        lines.push(`[${blockLabel(label)}]`)
+      } else if (content) {
+        lines.push(content)
+      }
+    }
+    lines.push('')
+  })
+  return lines.join('\n')
+}
+
+function downloadOcrText(): void {
+  if (!selected.value || layoutPages.value.length === 0) {
+    return
+  }
+  const blob = new Blob([layoutText()], { type: 'text/plain;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = `${selected.value.name.replace(/\.pdf$/i, '')}.layout.txt`
+  anchor.click()
+  URL.revokeObjectURL(url)
+}
+
+async function pollOcr(jobId: string): Promise<void> {
+  try {
+    const job = await fetchOcrJob(jobId)
+    if (selectedId.value !== job.fileId) {
+      return
+    }
+    ocrJob.value = job
+    if (job.status === 'succeeded' || job.status === 'failed') {
+      stopOcrPoll()
+    }
+  } catch (error) {
+    stopOcrPoll()
+    ocrError.value = messageOf(error)
+  }
+}
+
+async function startOcr(): Promise<void> {
+  if (!selected.value || ocrSubmitting.value) {
+    return
+  }
+  stopOcrPoll()
+  ocrError.value = null
+  ocrJob.value = null
+  ocrSubmitting.value = true
+  try {
+    const job = await submitOcr(selected.value.id)
+    ocrJob.value = job
+    if (job.status !== 'succeeded' && job.status !== 'failed') {
+      ocrTimer = setInterval(() => {
+        void pollOcr(job.jobId)
+      }, 2_000)
+    }
+  } catch (error) {
+    ocrError.value = messageOf(error)
+  } finally {
+    ocrSubmitting.value = false
+  }
 }
 
 function askRemove(file: FileItem): void {
@@ -359,6 +511,7 @@ onBeforeUnmount(() => {
   if (loadTimer) {
     clearTimeout(loadTimer)
   }
+  stopOcrPoll()
 })
 </script>
 
@@ -920,7 +1073,199 @@ onBeforeUnmount(() => {
           <PdfViewer
             :file-id="selected.id"
             :file-name="selected.name"
+            :overlays="ocrOverlays"
+            :show-overlays="showOcrOverlays"
           />
+        </div>
+      </section>
+
+      <section
+        v-if="selected.type === 'pdf'"
+        class="mt-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm"
+      >
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h3 class="text-base font-semibold">
+              文档解析（PP-StructureV3）
+            </h3>
+            <p class="mt-1 text-xs text-slate-500">
+              识别正文、表格、公式与图片区域；表格输出为 HTML 表格，CPU 上单页约 20–60 秒。
+            </p>
+          </div>
+          <div class="flex shrink-0 items-center gap-2">
+            <Button
+              v-if="layoutPages.length > 0"
+              variant="secondary"
+              size="sm"
+              @click="downloadOcrText()"
+            >
+              <Download
+                class="h-4 w-4"
+                aria-hidden="true"
+              />
+              下载 TXT
+            </Button>
+            <Button
+              size="sm"
+              :loading="ocrSubmitting || ocrRunning"
+              :disabled="ocrRunning"
+              @click="startOcr()"
+            >
+              <ScanText
+                v-if="!ocrSubmitting && !ocrRunning"
+                class="h-4 w-4"
+                aria-hidden="true"
+              />
+              {{ ocrRunning ? '解析中…' : ocrJob ? '重新解析' : '开始解析' }}
+            </Button>
+          </div>
+        </div>
+
+        <p
+          v-if="ocrError"
+          class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          role="alert"
+        >
+          {{ ocrError }}
+        </p>
+
+        <div
+          v-else-if="ocrRunning"
+          class="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"
+        >
+          <div class="flex items-center gap-2">
+            <span class="h-2 w-2 animate-pulse rounded-full bg-amber-500" />
+            {{ ocrJob?.status === 'queued' ? '任务排队中…' : '正在解析，请保持页面打开。' }}
+          </div>
+          <p class="mt-1 text-xs text-amber-700">
+            任务总时限 30 分钟；整份 PDF 可能需要数分钟，失败后可以重新提交。
+          </p>
+        </div>
+
+        <div
+          v-else-if="ocrJob?.status === 'failed'"
+          class="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          role="alert"
+        >
+          {{ ocrJob.error || '文档解析失败' }}
+        </div>
+
+        <div
+          v-else-if="ocrJob?.status === 'succeeded'"
+          class="mt-4"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>共 {{ ocrPageCount }} 页 · 按区域展示正文 / 表格 / 公式 / 图片</span>
+            <div class="flex items-center gap-3">
+              <label class="flex items-center gap-1.5 text-slate-600">
+                <input
+                  v-model="showOcrOverlays"
+                  type="checkbox"
+                  class="h-3.5 w-3.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                >
+                预览中显示区域框（{{ ocrOverlays.length }}）
+              </label>
+              <Badge tone="success">
+                解析完成
+              </Badge>
+            </div>
+          </div>
+          <div class="mt-2 max-h-[520px] space-y-3 overflow-y-auto pr-1">
+            <section
+              v-for="(layoutPage, pageIndex) in layoutPages"
+              :key="pageIndex"
+              class="rounded-lg border border-slate-200 p-3"
+            >
+              <div class="flex items-center justify-between text-xs text-slate-500">
+                <span>第 {{ pageIndex + 1 }} 页</span>
+                <span class="tabular-nums">
+                  {{ (layoutPage.prunedResult?.parsing_res_list ?? []).length }} 个区域
+                </span>
+              </div>
+              <div class="mt-2 space-y-2">
+                <article
+                  v-for="(block, blockIndex) in (layoutPage.prunedResult?.parsing_res_list ?? [])"
+                  :key="blockIndex"
+                  class="rounded-md border border-slate-100 bg-slate-50/60 p-2"
+                >
+                  <div class="flex items-center gap-2 text-xs">
+                    <Badge
+                      :tone="block.block_label === 'table'
+                        ? 'warning'
+                        : block.block_label === 'formula'
+                          ? 'success'
+                          : 'neutral'"
+                    >
+                      {{ blockLabel(block.block_label) }}
+                    </Badge>
+                    <span class="text-slate-400">{{ block.block_label }}</span>
+                  </div>
+                  <div
+                    v-if="block.block_label === 'table'"
+                    class="mt-2 overflow-x-auto"
+                  >
+                    <table
+                      v-if="blockRows(block.block_content).length > 0"
+                      class="min-w-full border-collapse text-xs"
+                    >
+                      <thead>
+                        <tr>
+                          <th
+                            v-for="(cell, cellIndex) in blockRows(block.block_content)[0]"
+                            :key="cellIndex"
+                            class="border border-slate-300 bg-slate-100 px-2 py-1 text-left font-medium"
+                          >
+                            {{ cell }}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr
+                          v-for="(row, rowIndex) in blockRows(block.block_content).slice(1)"
+                          :key="rowIndex"
+                        >
+                          <td
+                            v-for="(cell, cellIndex) in row"
+                            :key="cellIndex"
+                            class="border border-slate-300 px-2 py-1"
+                          >
+                            {{ cell }}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
+                    <pre
+                      v-else
+                      class="whitespace-pre-wrap text-xs text-slate-600"
+                    >{{ block.block_content }}</pre>
+                  </div>
+                  <pre
+                    v-else-if="block.block_label === 'formula'"
+                    class="mt-2 overflow-x-auto whitespace-pre-wrap rounded bg-white p-2 text-xs text-slate-700"
+                  >{{ block.block_content }}</pre>
+                  <p
+                    v-else-if="['image', 'figure', 'chart'].includes(block.block_label ?? '')"
+                    class="mt-2 text-xs text-slate-500"
+                  >
+                    图片区域（原图见 PDF 预览）
+                  </p>
+                  <p
+                    v-else
+                    class="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700"
+                  >
+                    {{ block.block_content || '（空区域）' }}
+                  </p>
+                </article>
+              </div>
+            </section>
+          </div>
+        </div>
+
+        <div
+          v-else
+          class="mt-4 rounded-lg border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-sm text-slate-500"
+        >
+          尚未解析。点击「开始解析」提交 PP-StructureV3 文档解析任务。
         </div>
       </section>
 
