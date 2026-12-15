@@ -9,6 +9,7 @@ public record OcrJobView(
         String fileName,
         String ext,
         String status,
+        String resultId,
         JsonNode result,
         String error,
         String createdAt,

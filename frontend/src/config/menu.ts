@@ -1,8 +1,9 @@
 import type { Component } from 'vue'
-import { Activity, FileText, FolderOpen } from 'lucide-vue-next'
+import { Activity, FileText, FolderOpen, LayoutGrid } from 'lucide-vue-next'
 import OverviewPanel from '@/components/home/OverviewPanel.vue'
 import DocsPanel from '@/components/home/DocsPanel.vue'
 import FilesPanel from '@/components/home/files/FilesPanel.vue'
+import ContentPanel from '@/components/home/content/ContentPanel.vue'
 
 export interface MenuItem {
   key: string
@@ -26,6 +27,12 @@ export const MENU_ITEMS: MenuItem[] = [
     label: '文件',
     icon: FolderOpen,
     component: FilesPanel,
+  },
+  {
+    key: 'content',
+    label: '内容管理',
+    icon: LayoutGrid,
+    component: ContentPanel,
   },
   {
     key: 'docs',

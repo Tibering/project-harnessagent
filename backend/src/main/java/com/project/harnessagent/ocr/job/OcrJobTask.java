@@ -5,9 +5,12 @@ import com.project.harnessagent.ocr.client.OcrClient;
 import com.project.harnessagent.ocr.error.OcrException;
 import com.project.harnessagent.ocr.file.OcrFileReader;
 import com.project.harnessagent.ocr.request.OcrRequestFactory;
+import com.project.harnessagent.parse.dto.ParseContext;
+import com.project.harnessagent.parse.service.ParseResultService;
 import java.io.InputStream;
 import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -22,16 +25,22 @@ class OcrJobTask implements Runnable {
     private final OcrFileReader fileReader;
     private final OcrClient client;
     private final OcrRequestFactory requestFactory;
+    private final ParseResultService parseResultService;
+    private final String parserVersion;
 
     OcrJobTask(
             OcrJob job,
             OcrFileReader fileReader,
             OcrClient client,
-            OcrRequestFactory requestFactory) {
+            OcrRequestFactory requestFactory,
+            ParseResultService parseResultService,
+            String parserVersion) {
         this.job = job;
         this.fileReader = fileReader;
         this.client = client;
         this.requestFactory = requestFactory;
+        this.parseResultService = parseResultService;
+        this.parserVersion = parserVersion;
     }
 
     @Override
@@ -61,10 +70,35 @@ class OcrJobTask implements Runnable {
                 throw new OcrException("OCR 任务超时");
             }
             job.setResult(result);
+
+            try {
+                UUID resultId = parseResultService.save(
+                        new ParseContext(
+                                job.getFileId(),
+                                job.getId(),
+                                job.getTenantId(),
+                                job.getFileName(),
+                                job.getExt(),
+                                parserVersion),
+                        result,
+                        content);
+                job.setResultId(resultId);
+            } catch (RuntimeException ex) {
+                job.setError("解析结果保存失败：" + ex.getMessage());
+                job.setStatus("failed");
+                log.error("OCR 结果落库失败：jobId={}, fileId={}", job.getId(), job.getFileId(), ex);
+                return;
+            }
+
+            if (!"running".equals(job.getStatus())) {
+                log.warn("OCR 结果已保存但任务已被置为 {}：jobId={}", job.getStatus(), job.getId());
+                return;
+            }
             job.setStatus("succeeded");
-            log.info("OCR 完成：jobId={}, fileId={}, 页数={}, block 数={}, 表格数={}, 耗时 {} ms",
+            log.info("OCR 完成：jobId={}, fileId={}, resultId={}, 页数={}, block 数={}, 表格数={}, 耗时 {} ms",
                     job.getId(),
                     job.getFileId(),
+                    job.getResultId(),
                     pageCount(result),
                     blockCount(result),
                     tableCount(result),

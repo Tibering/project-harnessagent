@@ -48,6 +48,7 @@ class OcrApiTests extends IdentityTestSupport {
 
     @AfterEach
     void cleanDatabase() {
+        jdbc.execute("delete from document_parse_result");
         jdbc.execute("delete from file_chunk");
         jdbc.execute("delete from ingest_task");
         jdbc.execute("delete from file");
@@ -81,11 +82,23 @@ class OcrApiTests extends IdentityTestSupport {
 
         assertNotNull(job);
         assertEquals("succeeded", job.path("status").asText());
+        String resultId = job.path("resultId").asText();
+        assertFalse(resultId.isBlank());
         assertEquals("fake-log", job.path("result").path("logId").asText());
         assertEquals("fake text", job.path("result").path("result")
                 .path("layoutParsingResults").get(0)
                 .path("prunedResult").path("parsing_res_list").get(0)
                 .path("block_content").asText());
+
+        mvc.perform(withIdentity(get("/parse/results"), identity))
+                .andExpect(jsonPath("$.data[0].id").value(resultId))
+                .andExpect(jsonPath("$.data[0].fileName").value("scan.pdf"))
+                .andExpect(jsonPath("$.data[0].pageCount").value(1));
+        mvc.perform(withIdentity(get("/parse/results/" + resultId), identity))
+                .andExpect(jsonPath("$.data.result.blockCount").value(1));
+        mvc.perform(withIdentity(get("/parse/results/" + resultId + "/pages/1"), identity))
+                .andExpect(jsonPath("$.data.prunedResult.parsing_res_list[0].block_content")
+                        .value("fake text"));
 
         JsonNode upstreamRequest = MAPPER.readTree(LAST_REQUEST.get());
         assertEquals(0, upstreamRequest.path("fileType").asInt());

@@ -8,6 +8,7 @@ export interface LayoutBlock {
   block_bbox?: number[]
   block_id?: number
   block_order?: number
+  cropKey?: string
   [key: string]: unknown
 }
 

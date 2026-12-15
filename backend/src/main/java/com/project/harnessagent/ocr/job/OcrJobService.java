@@ -5,6 +5,8 @@ import com.project.harnessagent.ocr.config.OcrProperties;
 import com.project.harnessagent.ocr.dto.OcrJobView;
 import com.project.harnessagent.ocr.file.OcrFileReader;
 import com.project.harnessagent.ocr.request.OcrRequestFactory;
+import com.project.harnessagent.config.FileStorageProperties;
+import com.project.harnessagent.parse.service.ParseResultService;
 
 import com.project.harnessagent.exception.BizException;
 import com.project.harnessagent.exception.ErrorCode;
@@ -36,6 +38,8 @@ public class OcrJobService {
     private final OcrClient client;
     private final OcrRequestFactory requestFactory;
     private final OcrProperties properties;
+    private final FileStorageProperties fileProperties;
+    private final ParseResultService parseResultService;
     private final TenantContext tenantContext;
     private final ThreadPoolExecutor executor;
     private final ConcurrentHashMap<UUID, OcrJob> jobs = new ConcurrentHashMap<>();
@@ -45,11 +49,15 @@ public class OcrJobService {
             OcrClient client,
             OcrRequestFactory requestFactory,
             OcrProperties properties,
+            FileStorageProperties fileProperties,
+            ParseResultService parseResultService,
             TenantContext tenantContext) {
         this.fileReader = fileReader;
         this.client = client;
         this.requestFactory = requestFactory;
         this.properties = properties;
+        this.fileProperties = fileProperties;
+        this.parseResultService = parseResultService;
         this.tenantContext = tenantContext;
         AtomicInteger sequence = new AtomicInteger();
         this.executor = new ThreadPoolExecutor(
@@ -86,7 +94,13 @@ public class OcrJobService {
         log.info("OCR 提交：jobId={}, fileId={}, fileName={}, ext={}, tenant={}",
                 job.getId(), fileId, file.fileName(), file.ext(), tenantId);
         try {
-            executor.execute(new OcrJobTask(job, fileReader, client, requestFactory));
+            executor.execute(new OcrJobTask(
+                    job,
+                    fileReader,
+                    client,
+                    requestFactory,
+                    parseResultService,
+                    fileProperties.getParserVersion()));
         } catch (RejectedExecutionException ex) {
             jobs.remove(job.getId());
             log.warn("OCR 队列已满，拒绝任务：fileId={}, queueCapacity={}",
@@ -140,6 +154,7 @@ public class OcrJobService {
                 job.getFileName(),
                 job.getExt(),
                 job.getStatus(),
+                job.getResultId() == null ? null : job.getResultId().toString(),
                 job.getResult(),
                 job.getError(),
                 FileTimes.format(job.getCreatedAt()),

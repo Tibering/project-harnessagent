@@ -65,6 +65,9 @@ harness:
     max-concurrency: 1
     queue-capacity: 20
     retention: 1h
+  parse:
+    figure-fallback-enabled: ${PARSE_FIGURE_FALLBACK_ENABLED:true}
+    chart-page-fallback-enabled: ${PARSE_CHART_PAGE_FALLBACK_ENABLED:true}
 
 management:
   endpoints:

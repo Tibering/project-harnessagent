@@ -16,6 +16,7 @@ class OcrJob {
     private final OffsetDateTime deadline;
 
     private volatile String status = "queued";
+    private volatile UUID resultId;
     private volatile JsonNode result;
     private volatile String error;
     private volatile OffsetDateTime startedAt;
@@ -68,6 +69,14 @@ class OcrJob {
 
     String getStatus() {
         return status;
+    }
+
+    UUID getResultId() {
+        return resultId;
+    }
+
+    void setResultId(UUID resultId) {
+        this.resultId = resultId;
     }
 
     void setStatus(String status) {
