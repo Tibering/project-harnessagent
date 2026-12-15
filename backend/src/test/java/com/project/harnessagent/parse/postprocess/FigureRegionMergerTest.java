@@ -25,6 +25,7 @@ class FigureRegionMergerTest {
         assertEquals(6, added);
         assertEquals(6, blocks(page).size());
         assertEquals("image", blocks(page).get(0).path("block_label").asText());
+        assertEquals(7, blocks(page).get(0).path("block_order").asInt());
     }
 
     @Test
@@ -56,6 +57,7 @@ class FigureRegionMergerTest {
         ObjectNode page = JsonNodeFactory.instance.objectNode();
         ObjectNode chart = page.putObject("prunedResult").putArray("parsing_res_list").addObject();
         chart.put("block_label", "chart");
+        chart.put("block_order", 7);
         ArrayNode box = chart.putArray("block_bbox");
         for (int value : new int[] {0, 0, 600, 800}) {
             box.add(value);

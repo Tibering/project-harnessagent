@@ -26,6 +26,7 @@ import {
   blockCategory,
   blockLabel,
   blockRows,
+  sortLayoutBlocks,
   type BlockCategory,
 } from '@/lib/layoutBlocks'
 import type { LayoutBlock } from '@/api/ocr'
@@ -57,8 +58,8 @@ const FILTERS: Array<{ key: 'all' | BlockCategory; label: string }> = [
 ]
 
 const pageSummaries = computed(() => selected.value?.manifest.pages ?? [])
-const blocks = computed<LayoutBlock[]>(
-  () => pageData.value?.prunedResult?.parsing_res_list ?? [],
+const blocks = computed<LayoutBlock[]>(() =>
+  sortLayoutBlocks(pageData.value?.prunedResult?.parsing_res_list ?? []),
 )
 const filteredBlocks = computed(() =>
   filter.value === 'all'

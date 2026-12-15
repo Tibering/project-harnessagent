@@ -26,6 +26,34 @@ export const BLOCK_LABELS: Record<string, string> = {
 
 export type BlockCategory = 'text' | 'title' | 'table' | 'formula' | 'image' | 'other'
 
+const MAX_ORDER = Number.MAX_SAFE_INTEGER
+
+function blockOrder(block: { block_order?: number }): number {
+  return typeof block.block_order === 'number' && Number.isFinite(block.block_order)
+    ? block.block_order
+    : MAX_ORDER
+}
+
+function blockTop(block: { block_bbox?: number[] }): number {
+  return block.block_bbox?.[1] ?? MAX_ORDER
+}
+
+function blockLeft(block: { block_bbox?: number[] }): number {
+  return block.block_bbox?.[0] ?? MAX_ORDER
+}
+
+/** 页内顺序：block_order 优先，再用 bbox 的 top/left 兜底。 */
+export function sortLayoutBlocks<T extends { block_order?: number; block_bbox?: number[] }>(
+  blocks: T[],
+): T[] {
+  return [...blocks].sort(
+    (a, b) =>
+      blockOrder(a) - blockOrder(b) ||
+      blockTop(a) - blockTop(b) ||
+      blockLeft(a) - blockLeft(b),
+  )
+}
+
 export function blockLabel(label?: string): string {
   return label ? (BLOCK_LABELS[label] ?? label) : '内容'
 }

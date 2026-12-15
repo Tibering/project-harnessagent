@@ -18,9 +18,9 @@ import ConfirmDialog from '@/components/ui/confirm/ConfirmDialog.vue'
 import Pagination from '@/components/ui/pagination/Pagination.vue'
 import { cn } from '@/lib/utils'
 import { useFilesStore } from '@/stores/files'
-import { fetchOcrJob, submitOcr, type OcrJob } from '@/api/ocr'
+import { fetchOcrJob, submitOcr, type LayoutBlock, type LayoutPageResult, type OcrJob } from '@/api/ocr'
 import { buildLayoutOverlays } from '@/lib/pdfOverlay'
-import { blockLabel, blockRows } from '@/lib/layoutBlocks'
+import { blockLabel, blockRows, sortLayoutBlocks } from '@/lib/layoutBlocks'
 import FileUploadDrawer from './FileUploadDrawer.vue'
 
 const PdfViewer = defineAsyncComponent(() => import('./PdfViewer.vue'))
@@ -62,6 +62,10 @@ const ocrRunning = computed(
 )
 const ocrPageCount = computed(() => layoutPages.value.length)
 const ocrOverlays = computed(() => buildLayoutOverlays(layoutPages.value))
+
+function pageBlocks(layoutPage: LayoutPageResult): LayoutBlock[] {
+  return sortLayoutBlocks(layoutPage.prunedResult?.parsing_res_list ?? [])
+}
 
 const LIST_PAGE_SIZE = 5
 const CHUNK_PAGE_SIZE = 5
@@ -246,7 +250,7 @@ function layoutText(): string {
   const lines: string[] = []
   layoutPages.value.forEach((layoutPage, index) => {
     lines.push(`===== 第 ${index + 1} 页 =====`)
-    for (const block of layoutPage.prunedResult?.parsing_res_list ?? []) {
+    for (const block of pageBlocks(layoutPage)) {
       const content = block.block_content?.trim()
       const label = block.block_label
       if (label === 'table') {
@@ -1139,12 +1143,12 @@ onBeforeUnmount(() => {
               <div class="flex items-center justify-between text-xs text-slate-500">
                 <span>第 {{ pageIndex + 1 }} 页</span>
                 <span class="tabular-nums">
-                  {{ (layoutPage.prunedResult?.parsing_res_list ?? []).length }} 个区域
+                  {{ pageBlocks(layoutPage).length }} 个区域
                 </span>
               </div>
               <div class="mt-2 space-y-2">
                 <article
-                  v-for="(block, blockIndex) in (layoutPage.prunedResult?.parsing_res_list ?? [])"
+                  v-for="(block, blockIndex) in pageBlocks(layoutPage)"
                   :key="blockIndex"
                   class="rounded-md border border-slate-100 bg-slate-50/60 p-2"
                 >

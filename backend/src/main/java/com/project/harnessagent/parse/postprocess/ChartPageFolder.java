@@ -46,11 +46,14 @@ public final class ChartPageFolder {
             return false;
         }
 
+        int order = blocks.size() > 0
+                ? blocks.get(0).path("block_order").asInt(1)
+                : 1;
         ObjectNode image = JsonNodeFactory.instance.objectNode();
         image.put("block_label", "image");
         image.put("block_content", "整页图表/图片区域");
         image.put("block_id", -3000);
-        image.put("block_order", 0);
+        image.put("block_order", order);
         ArrayNode bbox = image.putArray("block_bbox");
         bbox.add(0).add(0).add(width).add(height);
 

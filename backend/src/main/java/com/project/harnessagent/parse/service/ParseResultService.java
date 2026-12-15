@@ -17,6 +17,7 @@ import com.project.harnessagent.parse.crop.RegionCropper;
 import com.project.harnessagent.parse.dto.ParseContext;
 import com.project.harnessagent.parse.dto.ParseResultDetail;
 import com.project.harnessagent.parse.dto.ParseResultView;
+import com.project.harnessagent.parse.postprocess.BlockOrderNormalizer;
 import com.project.harnessagent.parse.postprocess.ChartPageFolder;
 import com.project.harnessagent.parse.postprocess.FigureRegionMerger;
 import com.project.harnessagent.parse.postprocess.PdfFigureExtractor;
@@ -144,6 +145,8 @@ public class ParseResultService {
                         cropBlock(context, i + 1, j, label, block, width, height, sourceBytes);
                     }
                 }
+
+                BlockOrderNormalizer.normalize(page);
 
                 String pageKey = store.pageKey(
                         context.tenantId(), context.fileId(), context.jobId(), i + 1);

@@ -20,6 +20,7 @@ class ChartPageFolderTest {
         ArrayNode blocks = (ArrayNode) page.path("prunedResult").path("parsing_res_list");
         assertEquals(1, blocks.size());
         assertEquals("image", blocks.get(0).path("block_label").asText());
+        assertEquals(1, blocks.get(0).path("block_order").asInt());
     }
 
     @Test

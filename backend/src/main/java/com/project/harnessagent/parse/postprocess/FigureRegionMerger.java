@@ -37,7 +37,7 @@ public final class FigureRegionMerger {
         }
 
         List<Integer> remove = new ArrayList<>();
-        List<int[]> add = new ArrayList<>();
+        List<PendingImage> add = new ArrayList<>();
         Set<Integer> used = new HashSet<>();
 
         for (int i = 0; i < blocks.size(); i++) {
@@ -50,6 +50,7 @@ public final class FigureRegionMerger {
             if (visual == null) {
                 continue;
             }
+            int parentOrder = block.path("block_order").asInt(Integer.MAX_VALUE);
             List<Integer> inside = new ArrayList<>();
             for (int f = 0; f < figures.size(); f++) {
                 if (contains(visual, figures.get(f))) {
@@ -59,7 +60,7 @@ public final class FigureRegionMerger {
             if (inside.size() >= 2) {
                 remove.add(i);
                 for (int f : inside) {
-                    add.add(figures.get(f));
+                    add.add(new PendingImage(figures.get(f), parentOrder));
                     used.add(f);
                 }
             }
@@ -67,7 +68,7 @@ public final class FigureRegionMerger {
 
         for (int f = 0; f < figures.size(); f++) {
             if (!used.contains(f) && !insideAnyVisual(blocks, figures.get(f))) {
-                add.add(figures.get(f));
+                add.add(new PendingImage(figures.get(f), Integer.MAX_VALUE));
             }
         }
 
@@ -78,8 +79,8 @@ public final class FigureRegionMerger {
             blocks.remove((int) remove.get(i));
         }
         int seq = 0;
-        for (int[] figure : add) {
-            blocks.add(imageBlock(figure, seq++));
+        for (PendingImage pending : add) {
+            blocks.add(imageBlock(pending.box(), pending.order(), seq++));
         }
         return add.size();
     }
@@ -104,12 +105,12 @@ public final class FigureRegionMerger {
         return cx >= outer[0] && cx <= outer[2] && cy >= outer[1] && cy <= outer[3];
     }
 
-    private static ObjectNode imageBlock(int[] box, int seq) {
+    private static ObjectNode imageBlock(int[] box, int order, int seq) {
         ObjectNode block = JsonNodeFactory.instance.objectNode();
         block.put("block_label", "image");
         block.put("block_content", "图表区域 " + (seq + 1));
         block.put("block_id", -2000 - seq);
-        block.put("block_order", 0);
+        block.put("block_order", order);
         ArrayNode bbox = block.putArray("block_bbox");
         for (int value : box) {
             bbox.add(value);
@@ -126,5 +127,8 @@ public final class FigureRegionMerger {
             box[i] = (int) Math.round(node.get(i).asDouble());
         }
         return box;
+    }
+
+    private record PendingImage(int[] box, int order) {
     }
 }
