@@ -54,6 +54,20 @@ harness:
       access-key: ${MINIO_ACCESS_KEY:harness}
       secret-key: ${MINIO_SECRET_KEY:harness123}
       bucket: ${MINIO_BUCKET:harness-files}
+  ocr:
+    enabled: ${OCR_ENABLED:true}
+    base-url: ${OCR_BASE_URL:http://127.0.0.1:8080}
+    path: ${OCR_PATH:/layout-parsing}
+    connect-timeout: 3s
+    request-timeout: 1800s
+    job-timeout: 60m
+    max-retries: 0
+    max-concurrency: 1
+    queue-capacity: 20
+    retention: 1h
+  parse:
+    figure-fallback-enabled: ${PARSE_FIGURE_FALLBACK_ENABLED:true}
+    chart-page-fallback-enabled: ${PARSE_CHART_PAGE_FALLBACK_ENABLED:true}
 
 management:
   endpoints:

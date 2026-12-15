@@ -15,6 +15,7 @@ import com.project.harnessagent.mapper.file.FileChunkRow;
 import com.project.harnessagent.mapper.file.FileMapper;
 import com.project.harnessagent.mapper.file.FileRow;
 import com.project.harnessagent.mapper.file.IngestTaskMapper;
+import com.project.harnessagent.parse.service.ParseResultService;
 import com.project.harnessagent.storage.FileStorage;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -46,6 +47,7 @@ public class FileService {
     private final FileStorage storage;
     private final FileReferenceProvider referenceProvider;
     private final FileStorageProperties properties;
+    private final ParseResultService parseResultService;
     private final TenantContext tenantContext;
     private final TransactionTemplate transactionTemplate;
 
@@ -56,6 +58,7 @@ public class FileService {
             FileStorage storage,
             FileReferenceProvider referenceProvider,
             FileStorageProperties properties,
+            ParseResultService parseResultService,
             TenantContext tenantContext,
             TransactionTemplate transactionTemplate) {
         this.fileMapper = fileMapper;
@@ -64,6 +67,7 @@ public class FileService {
         this.storage = storage;
         this.referenceProvider = referenceProvider;
         this.properties = properties;
+        this.parseResultService = parseResultService;
         this.tenantContext = tenantContext;
         this.transactionTemplate = transactionTemplate;
     }
@@ -228,6 +232,11 @@ public class FileService {
     }
 
     private void hardDelete(UUID id, String storageKey) {
+        try {
+            parseResultService.deleteByFile(id);
+        } catch (RuntimeException ex) {
+            log.warn("清理解析结果失败，留待对账：{}", id, ex);
+        }
         transactionTemplate.executeWithoutResult(status -> {
             chunkMapper.hardDeleteByFile(id);
             taskMapper.hardDeleteByFile(id);

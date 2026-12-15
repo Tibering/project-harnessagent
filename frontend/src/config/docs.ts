@@ -65,4 +65,23 @@ export const COMPONENT_DOCS: ComponentDoc[] = [
     status: 'partial',
     note: '部分接入：上传、列表、详情、回收站、恢复与彻底删除已走真实接口和 MinIO；分片与向量化仍为下一阶段。接口契约见 docs/db/file/spec.md，选型与流程见 docs/design/file-management.md，DDL 见 docs/db/file/schema.sql。',
   },
+  {
+    key: 'content',
+    summary: '查看 PP-StructureV3 落库结果：按页浏览正文、表格、公式与图片裁剪。',
+    details: [
+      '列表不分页，按文件名搜索；展示页数、block、表格、公式、图片数量与解析时间',
+      '详情按页加载 parsing_res_list，支持按正文 / 标题 / 表格 / 公式 / 图片筛选',
+      '表格渲染为 HTML 表格，公式显示 LaTeX，图片/图表展示 MinIO 裁剪图，可点击放大',
+      '重新解析复用 POST /api/ocr/files/{fileId}；删除只删解析结果，不动原文件',
+    ],
+    apis: [
+      { method: 'GET', path: '/api/parse/results', note: '全量列表，可按 keyword 过滤' },
+      { method: 'GET', path: '/api/parse/results/{id}', note: '元数据 + manifest' },
+      { method: 'GET', path: '/api/parse/results/{id}/pages/{pageNo}', note: '单页 block' },
+      { method: 'GET', path: '/api/parse/results/{id}/artifacts', note: '裁剪图，key 属于该结果' },
+      { method: 'DELETE', path: '/api/parse/results/{id}', note: '删除解析结果与对象' },
+    ],
+    status: 'ready',
+    note: '元数据在 PostgreSQL 的 parse_result；原始 JSON、每页 JSON、表格/公式/图片裁剪图在 MinIO。',
+  },
 ]

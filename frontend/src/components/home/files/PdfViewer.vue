@@ -6,10 +6,19 @@ import type { PDFDocumentLoadingTask, PDFDocumentProxy, PageViewport, RenderTask
 import Button from '@/components/ui/button/Button.vue'
 import { fetchFileContent } from '@/api/files'
 import { PDF_VIEWER } from '@/config/pdfViewer'
+import type { PdfOverlayBox } from '@/lib/pdfOverlay'
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = workerUrl
 
-const props = defineProps<{ fileId: string; fileName?: string }>()
+const props = withDefaults(
+  defineProps<{
+    fileId: string
+    fileName?: string
+    overlays?: PdfOverlayBox[]
+    showOverlays?: boolean
+  }>(),
+  { showOverlays: true, fileName: '', overlays: () => [] },
+)
 
 const containerRef = ref<HTMLElement | null>(null)
 const canvasRef = ref<HTMLCanvasElement | null>(null)
@@ -33,6 +42,33 @@ let resizeTimer: ReturnType<typeof setTimeout> | undefined
 const zoomPercent = computed(() => `${Math.round(zoom.value * 100)}%`)
 const canPrev = computed(() => page.value > 1)
 const canNext = computed(() => numPages.value > 0 && page.value < numPages.value)
+const pageOverlays = computed(() =>
+  (props.overlays ?? []).filter((box) => box.page === page.value),
+)
+
+function boxStyle(box: PdfOverlayBox): Record<string, string> {
+  return {
+    left: `${box.x * 100}%`,
+    top: `${box.y * 100}%`,
+    width: `${box.width * 100}%`,
+    height: `${box.height * 100}%`,
+  }
+}
+
+function boxClass(box: PdfOverlayBox): string {
+  switch (box.kind) {
+    case 'table':
+      return 'border-amber-500/80 bg-amber-400/10'
+    case 'image':
+      return 'border-violet-500/80 bg-violet-400/10'
+    case 'formula':
+      return 'border-emerald-500/80 bg-emerald-400/10'
+    case 'title':
+      return 'border-cyan-500/80 bg-cyan-400/10'
+    default:
+      return 'border-sky-500/70 bg-sky-400/10'
+  }
+}
 
 function clampPage(value: number): number {
   return Math.min(Math.max(1, value), Math.max(1, numPages.value))
@@ -287,6 +323,19 @@ onBeforeUnmount(() => {
           class="block rounded-sm bg-white shadow-sm"
           :aria-label="fileName ? `${fileName} 第 ${page} 页` : `PDF 第 ${page} 页`"
         />
+        <div
+          v-if="showOverlays && pageOverlays.length > 0"
+          class="pointer-events-none absolute inset-0"
+          aria-hidden="true"
+        >
+          <div
+            v-for="(box, index) in pageOverlays"
+            :key="index"
+            class="absolute rounded-[2px] border"
+            :class="boxClass(box)"
+            :style="boxStyle(box)"
+          />
+        </div>
       </div>
 
       <div
